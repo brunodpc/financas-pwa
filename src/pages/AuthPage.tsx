@@ -4,6 +4,7 @@ import { Wallet } from 'lucide-react'
 import { useData } from '../context/DataContext'
 import { Button, Card, CardHead, Field } from '../components/ui'
 import { useToast } from '../components/Toast'
+import { isSignupDisabled } from '../lib/supabase'
 
 export function AuthPage() {
   const { mode, user, signIn, signUp } = useData()
@@ -18,6 +19,7 @@ export function AuthPage() {
   if (user) return <Navigate to="/" replace />
 
   const submit = async () => {
+    if (tab === 'signup' && isSignupDisabled) return
     setBusy(true)
     try {
       if (tab === 'login') {
@@ -46,12 +48,17 @@ export function AuthPage() {
       </div>
 
       <Card>
-        <CardHead title="Acesse seus dados" hint="Autenticação gerenciada pelo Supabase" />
+        <CardHead
+          title="Acesse seus dados"
+          hint={isSignupDisabled ? 'Beta fechado · use o convite recebido' : 'Autenticação gerenciada pelo Supabase'}
+        />
         <div className="card-body">
-          <div className="tabs" style={{ marginTop: 12 }}>
-            <button className={tab === 'login' ? 'active' : ''} onClick={() => setTab('login')}>Entrar</button>
-            <button className={tab === 'signup' ? 'active' : ''} onClick={() => setTab('signup')}>Criar conta</button>
-          </div>
+          {!isSignupDisabled && (
+            <div className="tabs" style={{ marginTop: 12 }}>
+              <button className={tab === 'login' ? 'active' : ''} onClick={() => setTab('login')}>Entrar</button>
+              <button className={tab === 'signup' ? 'active' : ''} onClick={() => setTab('signup')}>Criar conta</button>
+            </div>
+          )}
           <div className="stack">
             <Field label="E-mail"><input className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
             <Field label="Senha"><input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
@@ -60,7 +67,9 @@ export function AuthPage() {
             </Button>
           </div>
           <p className="inline-note" style={{ marginTop: 16 }}>
-            Sem configuração do Supabase, o app abre automaticamente em modo demo com dados fictícios.
+            {isSignupDisabled
+              ? 'Cadastro fechado: apenas e-mails convidados pelo administrador conseguem entrar.'
+              : 'Sem configuração do Supabase, o app abre automaticamente em modo demo com dados fictícios.'}
           </p>
         </div>
       </Card>

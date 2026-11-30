@@ -49,22 +49,47 @@ O service worker guarda o casco do app em cache, então a navegação abre mesmo
 
 1. Crie um projeto em [supabase.com](https://supabase.com).
 2. Em **SQL Editor**, rode `supabase/migrations/0001_initial.sql`. Isso cria as 11 tabelas com chave composta `(user_id, id)` e políticas de RLS para cada uma.
-3. (Opcional) Habilite e confirme o login por e-mail em **Authentication → Providers**.
-4. Copie `.env.example` para `.env.local` e preencha:
+3. Para beta fechado, rode também `supabase/migrations/0002_beta_invites.sql` (convites por e-mail/domínio).
+4. Habilite o login por e-mail em **Authentication → Providers** e desative o cadastro livre.
+5. Copie `.env.example` para `.env.local` e preencha:
 
    ```env
    VITE_SUPABASE_URL=https://SEU-PROJETO.supabase.co
    VITE_SUPABASE_ANON_KEY=sua-chave-anon-publica
+   VITE_DISABLE_SIGNUP=true
    ```
 
-5. Reinicie o servidor. A tela de login aparecerá; após entrar, o app carregará os dados do usuário.
+6. Reinicie o servidor. A tela de login aparecerá; após entrar, o app carregará os dados do usuário.
 
 Para popular uma conta nova, há duas opções:
 
 - No app: use o modo demo, exporte o JSON em **Ajustes** e importe-o já autenticado.
 - No SQL Editor: rode `supabase/seed.sql` e chame `select public.seed_demo_data('UUID_DO_USUARIO'::uuid);`. A função é executável apenas pelo dono do projeto.
 
-> A chave `anon` é pública por design. A segurança vem das políticas de RLS: cada usuário só lê/escreve linhas com o próprio `user_id`.
+> A chave `anon` é pública por design. A segurança vem das políticas de RLS: cada usuário só lê/escreve linhas com o próprio `user_id`. Como dono do projeto, você ainda consegue consultar tudo pelo SQL Editor (`service_role` ignora RLS) — comunique isso aos participantes do beta.
+
+## Beta fechado com amigos
+
+A migração `0002_beta_invites.sql` cria duas listas administradas apenas pelo dono do projeto:
+
+```sql
+-- 1) liberar e-mails específicos
+insert into public.beta_invites (email, note)
+values ('amigo@empresa.com', 'Beta trabalho');
+
+-- 2) ou liberar um domínio inteiro
+insert into public.beta_allowed_domains (domain) values ('empresa.com');
+```
+
+Só depois disso use **Authentication → Users → Invite user** no Supabase. Um trigger em `auth.users` bloqueia qualquer e-mail que não esteja nas listas acima, mesmo que o cadastro livre esteja ativado no painel. Para revogar o acesso:
+
+```sql
+update public.beta_invites set active = false where email = 'amigo@empresa.com';
+```
+
+No site publicado, defina `VITE_DISABLE_SIGNUP=true` para esconder a aba "Criar conta": os convidados recebem o link do Supabase, definem a senha e fazem login normalmente. Cada participante enxerga apenas os próprios lançamentos.
+
+Antes de convidar: configure em **Authentication → URL Configuration** a Site URL `https://brunodpc.github.io/financas-pwa/` e o redirect `https://brunodpc.github.io/financas-pwa/**`, e crie os secrets `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` e `VITE_DISABLE_SIGNUP` no repositório (veja o próximo capítulo).
 
 ## Publicando no GitHub Pages
 
@@ -81,7 +106,8 @@ Para popular uma conta nova, há duas opções:
 
 2. No repositório, vá em **Settings → Pages → Build and deployment** e escolha **GitHub Actions**.
 3. O workflow `.github/workflows/deploy.yml` instala, checa tipos, gera `dist/` e publica a cada push em `main`.
-4. Se o projeto ficar em uma subpasta do repositório, ajuste `path: dist` no workflow e o `base` em `vite.config.ts`.
+4. Para o beta com Supabase, crie em **Settings → Secrets and variables → Actions** os secrets `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` e `VITE_DISABLE_SIGNUP`. O workflow injeta esses valores no build; se estiverem vazios, o site continua em modo demo.
+5. Se o projeto ficar em uma subpasta do repositório, ajuste `path: dist` no workflow e o `base` em `vite.config.ts`.
 
 O `base: './'` do Vite permite que os assets funcionem em qualquer caminho, inclusive `https://usuario.github.io/repo/`.
 

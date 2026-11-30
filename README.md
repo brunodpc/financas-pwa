@@ -1,0 +1,125 @@
+# Finanças · Controle pessoal
+
+PWA (Progressive Web App) de controle financeiro pessoal, inspirado em uma planilha do Google Sheets com 15 abas normalizadas. O projeto transforma essa estrutura em um aplicativo **mobile-first**, com lançamentos, parcelas, cartões, pessoas, regras de resumo e dashboard — pronto para virar portfólio no GitHub.
+
+> **Privacidade:** todos os nomes, valores e descrições incluídos neste repositório são **fictícios**. Nenhum dado da planilha original (salários, pessoas reais, gastos reais) foi copiado para cá.
+
+## Funcionalidades
+
+- **Resumo mensal** com receitas, gastos fixos, variáveis, investimentos e saldo
+- **Filtros** por mês, cartão e pessoa; evolução em 6 meses e distribuição por categoria
+- **CRUD de lançamentos** com data, descrição, valor, forma de pagamento, cartão, conta, pessoa, status, tag, observações e **parcelamento automático** (cria uma linha por mês)
+- **Autocategorização**: ao digitar a descrição, regras regex cadastradas em Tags sugerem a categoria
+- **Catálogos editáveis**: categorias, subcategorias, cartões, contas, pessoas, formas de pagamento, status, tags, configuração do resumo e cofrinhos
+- **Exportação CSV** dos lançamentos filtrados e **backup/importação JSON** de todas as tabelas
+- **Modo demo sem backend**: dados fictícios no `localStorage`, ideal para demonstrar no celular sem configurar nada
+- **Modo nuvem com Supabase**: autenticação e persistência com Row Level Security por usuário
+- **PWA instalável**: funciona como app na tela inicial do celular e abre offline (app shell em cache)
+
+## Stack
+
+React 19 + TypeScript + Vite 6 + React Router 7, Supabase JS, ícones Lucide, CSS puro com variáveis de tema. Sem framework de UI pesado e sem biblioteca de gráficos — os gráficos são SVG/CSS.
+
+## Rodando localmente
+
+```bash
+npm install
+npm run dev
+```
+
+Abra `http://localhost:5173`. Sem variáveis de ambiente, o app entra em **modo demo** com dados fictícios gerados deterministicamente (~300 lançamentos em 4 meses).
+
+Outros comandos:
+
+```bash
+npm run typecheck   # checagem de tipos
+npm run build       # build de produção em dist/
+npm run preview     # serve o build localmente
+```
+
+### Instalando no celular
+
+1. Public no GitHub Pages (ou rode `npm run preview` na mesma rede).
+2. Android/Chrome: menu ⋮ → **Instalar app**.
+3. iPhone/Safari: botão Compartilhar → **Adicionar à Tela de Início**.
+
+O service worker guarda o casco do app em cache, então a navegação abre mesmo sem conexão (os dados do modo demo já estão no navegador).
+
+## Conectando ao Supabase
+
+1. Crie um projeto em [supabase.com](https://supabase.com).
+2. Em **SQL Editor**, rode `supabase/migrations/0001_initial.sql`. Isso cria as 11 tabelas com chave composta `(user_id, id)` e políticas de RLS para cada uma.
+3. (Opcional) Habilite e confirme o login por e-mail em **Authentication → Providers**.
+4. Copie `.env.example` para `.env.local` e preencha:
+
+   ```env
+   VITE_SUPABASE_URL=https://SEU-PROJETO.supabase.co
+   VITE_SUPABASE_ANON_KEY=sua-chave-anon-publica
+   ```
+
+5. Reinicie o servidor. A tela de login aparecerá; após entrar, o app carregará os dados do usuário.
+
+Para popular uma conta nova, há duas opções:
+
+- No app: use o modo demo, exporte o JSON em **Ajustes** e importe-o já autenticado.
+- No SQL Editor: rode `supabase/seed.sql` e chame `select public.seed_demo_data('UUID_DO_USUARIO'::uuid);`. A função é executável apenas pelo dono do projeto.
+
+> A chave `anon` é pública por design. A segurança vem das políticas de RLS: cada usuário só lê/escreve linhas com o próprio `user_id`.
+
+## Publicando no GitHub Pages
+
+1. Crie um repositório e envie **o conteúdo desta pasta** como raiz do repositório:
+
+   ```bash
+   cd financas-app
+   git init
+   git add .
+   git commit -m "Initial commit"
+   git remote add origin https://github.com/SEU-USUARIO/SEU-REPO.git
+   git push -u origin main
+   ```
+
+2. No repositório, vá em **Settings → Pages → Build and deployment** e escolha **GitHub Actions**.
+3. O workflow `.github/workflows/deploy.yml` instala, checa tipos, gera `dist/` e publica a cada push em `main`.
+4. Se o projeto ficar em uma subpasta do repositório, ajuste `path: dist` no workflow e o `base` em `vite.config.ts`.
+
+O `base: './'` do Vite permite que os assets funcionem em qualquer caminho, inclusive `https://usuario.github.io/repo/`.
+
+## Modelo de dados
+
+| Tabela | Origem na planilha | O que guarda |
+| --- | --- | --- |
+| `transactions` | Movimentacao | Lançamentos com IDs, parcelas, status e mês de pagamento |
+| `categories` / `subcategories` | Categorias / Subcategorias | Classificação com cor e ícone |
+| `cards` / `accounts` | Cartoes / Contas | Cartões, limites, fechamento e contas |
+| `people` | Pessoas | Rateios, familiares e vínculos |
+| `payment_methods` / `statuses` | FormasPagamento / Status | Domínios de apoio |
+| `tags` | Tags | Regras regex de autocategorização |
+| `config` | Resumo_Config | Quais categorias formam cada bloco do resumo |
+| `savings` | Bloco "cofrinhos" do Resumo | Metas de reserva |
+
+O cálculo do dashboard vive em `src/lib/metrics.ts`: ele replica a lógica do Resumo usando o `month_payment` e os blocos de configuração, em vez de depender de fórmulas do Google Sheets.
+
+## Estrutura
+
+```
+src/
+  components/     UI reutilizável, gráficos, layout, toasts
+  context/        DataContext (estado, CRUD, filtros, autenticação)
+  lib/            format, seed anonimizado, repository, metrics, supabase
+  pages/          Dashboard, Lançamentos, Formulário, Catálogos, Ajustes, Login
+supabase/         migração SQL e seed opcional
+.github/workflows deploy do GitHub Pages
+```
+
+## Próximos passos possíveis
+
+- Edição de uma série inteira de parcelas de uma vez
+- Conciliação de faturas e importação de extratos (OFX/CSV)
+- Gráfico de saldo acumulado e metas por categoria
+- Notificações de vencimento de cartão
+- Login com Google via Supabase OAuth
+
+## Licença
+
+MIT — use como quiser, inclusive como base para seu próprio controle financeiro.

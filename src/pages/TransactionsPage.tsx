@@ -1,0 +1,241 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Download, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useData } from '../context/DataContext'
+import { Button, Card, CardHead, ConfirmDialog, EmptyState, IconButton } from '../components/ui'
+import { useToast } from '../components/Toast'
+import { brl, formatDate, monthName } from '../lib/format'
+import type { Transaction } from '../types'
+
+function statusTone(name: string) {
+  if (name === 'Pago' || name === 'Recebido') return 'success' as const
+  if (name === 'Devendo' || name === 'Pendente') return 'warning' as const
+  if (name === 'Cancelado') return 'danger' as const
+  return 'default' as const
+}
+
+export function TransactionsPage() {
+  const { data, filters, remove } = useData()
+  const notify = useToast()
+  const navigate = useNavigate()
+  const [search, setSearch] = useState('')
+  const [month, setMonth] = useState(filters.month)
+  const [year, setYear] = useState(filters.year)
+  const [status, setStatus] = useState('')
+  const [category, setCategory] = useState('')
+  const [limit, setLimit] = useState(30)
+  const [deleting, setDeleting] = useState<Transaction | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    setMonth(filters.month)
+    setYear(filters.year)
+  }, [filters.month, filters.year])
+
+  const names = useMemo(
+    () => ({
+      category: new Map(data.categories.map((item) => [item.id, item.name])),
+      payment: new Map(data.payment_methods.map((item) => [item.id, item.name])),
+      card: new Map(data.cards.map((item) => [item.id, item.name])),
+      account: new Map(data.accounts.map((item) => [item.id, item.name])),
+      person: new Map(data.people.map((item) => [item.id, item.name])),
+      status: new Map(data.statuses.map((item) => [item.id, item.name])),
+    }),
+    [data],
+  )
+
+  const rows = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase('pt-BR')
+    return data.transactions
+      .filter((transaction) => {
+        if (month && transaction.month_payment !== month) return false
+        if (year && transaction.year_payment !== year) return false
+        if (status && transaction.status_id !== status) return false
+        if (category && transaction.category_id !== category) return false
+        if (term && !transaction.description.toLocaleLowerCase('pt-BR').includes(term)) return false
+        return true
+      })
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+  }, [data.transactions, search, month, year, status, category])
+
+  const visible = rows.slice(0, limit)
+  const total = rows.reduce((sum, transaction) => sum + Math.abs(transaction.amount), 0)
+
+  const clearFilters = () => {
+    setSearch('')
+    setStatus('')
+    setCategory('')
+    setMonth(0)
+    setYear(0)
+  }
+
+  const exportCsv = () => {
+    const header = ['id', 'data', 'descricao', 'valor', 'categoria', 'subcategoria_id', 'forma_pagamento', 'cartao', 'conta', 'pessoa', 'status', 'parcela', 'total_parcelas', 'mes_pagamento', 'ano_pagamento', 'observacoes']
+    const lines = rows.map((transaction) =>
+      [
+        transaction.id,
+        transaction.date,
+        transaction.description,
+        String(transaction.amount).replace('.', ','),
+        names.category.get(transaction.category_id) ?? '',
+        transaction.subcategory_id,
+        names.payment.get(transaction.payment_method_id) ?? '',
+        names.card.get(transaction.card_id) ?? '',
+        names.account.get(transaction.account_id) ?? '',
+        names.person.get(transaction.person_id) ?? '',
+        names.status.get(transaction.status_id) ?? '',
+        transaction.installment ?? '',
+        transaction.total_installments ?? '',
+        transaction.month_payment,
+        transaction.year_payment,
+        transaction.notes,
+      ]
+        .map((value) => `"${String(value).replace(/"/g, '""')}"`)
+        .join(';'),
+    )
+    const blob = new Blob([`\uFEFF${header.join(';')}\n${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `lancamentos-${year || 'todos'}-${String(month || 'todos').padStart(2, '0')}.csv`
+    anchor.click()
+    URL.revokeObjectURL(url)
+    notify(`${rows.length} lançamentos exportados.`)
+  }
+
+  const confirmDelete = async () => {
+    if (!deleting) return
+    setBusy(true)
+    try {
+      await remove('transactions', deleting.id)
+      notify('Lançamento excluído.')
+      setDeleting(null)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Falha ao excluir.', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <div className="eyebrow">Movimentação</div>
+          <h1 className="page-title">Lançamentos</h1>
+          <p className="page-subtitle">{rows.length} registros · volume de {brl(total)} no filtro atual</p>
+        </div>
+        <div className="page-actions">
+          <Button variant="ghost" onClick={exportCsv} disabled={!rows.length}><Download size={16} /> Exportar CSV</Button>
+          <Button variant="primary" onClick={() => navigate('/lancamentos/novo')}><Plus size={17} /> Novo lançamento</Button>
+        </div>
+      </div>
+
+      <Card>
+        <CardHead title="Todos os lançamentos" hint="Use os filtros para encontrar um registro" />
+        <div className="card-body">
+          <div className="toolbar" style={{ marginTop: 12 }}>
+            <input
+              className="input search"
+              placeholder="Buscar por descrição..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <select className="select" value={month} onChange={(event) => setMonth(Number(event.target.value))} aria-label="Mês">
+              <option value={0}>Todos os meses</option>
+              {Array.from({ length: 12 }, (_, index) => (
+                <option key={index + 1} value={index + 1}>{monthName(index + 1)}</option>
+              ))}
+            </select>
+            <select className="select" value={year} onChange={(event) => setYear(Number(event.target.value))} aria-label="Ano">
+              <option value={0}>Todos os anos</option>
+              {Array.from({ length: 5 }, (_, index) => 2026 + index).map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+            <select className="select" value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Status">
+              <option value="">Todos os status</option>
+              {data.statuses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+            <select className="select" value={category} onChange={(event) => setCategory(event.target.value)} aria-label="Categoria">
+              <option value="">Todas as categorias</option>
+              {data.categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+            <Button variant="ghost" size="sm" onClick={clearFilters}>Limpar</Button>
+          </div>
+
+          {!visible.length ? (
+            <EmptyState
+              title="Nenhum lançamento encontrado"
+              message="Ajuste os filtros ou registre um novo lançamento."
+              action={<Button variant="primary" onClick={() => navigate('/lancamentos/novo')}>Novo lançamento</Button>}
+            />
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Data</th>
+                    <th>Descrição</th>
+                    <th>Categoria</th>
+                    <th>Pagamento</th>
+                    <th>Cartão / Conta</th>
+                    <th>Pessoa</th>
+                    <th>Status</th>
+                    <th className="num">Valor</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((transaction) => {
+                    const statusName = names.status.get(transaction.status_id) ?? '—'
+                    return (
+                      <tr key={transaction.id}>
+                        <td>{formatDate(transaction.date)}</td>
+                        <td>
+                          <strong>{transaction.description}</strong>
+                          {transaction.total_installments && (
+                            <div className="list-sub">{transaction.installment}/{transaction.total_installments} parcelas</div>
+                          )}
+                        </td>
+                        <td>{names.category.get(transaction.category_id) ?? '—'}</td>
+                        <td>{names.payment.get(transaction.payment_method_id) ?? '—'}</td>
+                        <td>{names.card.get(transaction.card_id) ?? names.account.get(transaction.account_id) ?? '—'}</td>
+                        <td>{names.person.get(transaction.person_id) ?? '—'}</td>
+                        <td><span className={`badge ${statusTone(statusName)}`}>{statusName}</span></td>
+                        <td className="num">{brl(transaction.amount)}</td>
+                        <td>
+                          <div className="table-actions">
+                            <IconButton label="Editar" onClick={() => navigate(`/lancamentos/${transaction.id}/editar`)}><Pencil size={15} /></IconButton>
+                            <IconButton label="Excluir" onClick={() => setDeleting(transaction)}><Trash2 size={15} /></IconButton>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {visible.length < rows.length && (
+            <div style={{ textAlign: 'center', marginTop: 18 }}>
+              <Button variant="ghost" onClick={() => setLimit((current) => current + 30)}>
+                Carregar mais ({rows.length - visible.length} restantes)
+              </Button>
+            </div>
+          )}
+        </div>
+      </Card>
+
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        title="Excluir lançamento?"
+        message={`"${deleting?.description ?? ''}" será removido permanentemente. Lançamentos de uma mesma parcela são independentes.`}
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setDeleting(null)}
+        busy={busy}
+      />
+    </>
+  )
+}

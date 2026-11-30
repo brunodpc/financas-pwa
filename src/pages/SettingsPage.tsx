@@ -1,0 +1,139 @@
+import { useRef, useState } from 'react'
+import { Download, Database, RotateCcw, Upload } from 'lucide-react'
+import { useData, TABLES } from '../context/DataContext'
+import { Badge, Button, Card, CardHead, ConfirmDialog } from '../components/ui'
+import { useToast } from '../components/Toast'
+import { dateToInput } from '../lib/format'
+import type { DataSet } from '../types'
+
+export function SettingsPage() {
+  const { data, mode, resetDemo, importData } = useData()
+  const notify = useToast()
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `financas-export-${dateToInput(new Date())}.json`
+    anchor.click()
+    URL.revokeObjectURL(url)
+    notify('Backup JSON exportado.')
+  }
+
+  const handleImport = async (file: File | undefined) => {
+    if (!file) return
+    setBusy(true)
+    try {
+      const parsed = JSON.parse(await file.text()) as Record<string, unknown>
+      const invalid = TABLES.find((table) => !Array.isArray(parsed[table]))
+      if (invalid) throw new Error(`Arquivo inválido: falta a tabela "${invalid}".`)
+      await importData(parsed as DataSet)
+      notify('Dados importados com sucesso.')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Falha ao importar.', true)
+    } finally {
+      setBusy(false)
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  const reset = async () => {
+    setBusy(true)
+    try {
+      await resetDemo()
+      notify('Dados de demonstração restaurados.')
+      setConfirmReset(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const totalRecords = TABLES.reduce((sum, table) => sum + data[table].length, 0)
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <div className="eyebrow">Preferências</div>
+          <h1 className="page-title">Ajustes</h1>
+          <p className="page-subtitle">Modo de dados, backup e restauração.</p>
+        </div>
+      </div>
+
+      <div className="grid two">
+        <Card>
+          <CardHead title="Armazenamento" hint="Origem dos dados exibidos no app" />
+          <div className="card-body">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <strong>{mode === 'demo' ? 'Modo demo (local)' : 'Supabase (nuvem)'}</strong>
+              <Badge tone={mode === 'demo' ? 'warning' : 'success'}>{mode === 'demo' ? 'navegador' : 'sincronizado'}</Badge>
+            </div>
+            <p className="inline-note" style={{ margin: '10px 0 0' }}>
+              {mode === 'demo'
+                ? 'Os dados ficam no localStorage deste navegador. Nenhuma informação é enviada para servidores. Os registros são fictícios.'
+                : 'Os dados são gravados no Supabase com políticas de acesso por usuário (RLS).'}
+            </p>
+            <div className="row" style={{ marginTop: 16 }}>
+              <Database size={16} color="var(--muted)" />
+              <span className="inline-note">{totalRecords} registros em {TABLES.length} tabelas</span>
+            </div>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHead title="Aparência" hint="O tema é salvo neste navegador" />
+          <div className="card-body">
+            <p className="inline-note">
+              Use o botão de lua/sol no topo da página para alternar entre tema claro e escuro.
+            </p>
+          </div>
+        </Card>
+      </div>
+
+      <Card style={{ marginTop: 16 }}>
+        <CardHead title="Backup e restauração" hint="Exporte ou importe todas as tabelas em um único arquivo JSON" />
+        <div className="card-body">
+          <div className="row" style={{ marginTop: 12 }}>
+            <Button variant="ghost" onClick={exportJson}><Download size={16} /> Exportar JSON</Button>
+            <Button variant="ghost" onClick={() => fileRef.current?.click()} disabled={busy}><Upload size={16} /> Importar JSON</Button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={(event) => void handleImport(event.target.files?.[0])}
+            />
+          </div>
+          <p className="inline-note" style={{ marginTop: 14 }}>
+            A importação sobrescreve registros com o mesmo ID e mantém os demais. Use para migrar entre o modo demo e o Supabase.
+          </p>
+        </div>
+      </Card>
+
+      {mode === 'demo' && (
+        <Card style={{ marginTop: 16 }}>
+          <CardHead title="Zona de testes" hint="Restaura a base fictícia original" />
+          <div className="card-body" style={{ marginTop: 12 }}>
+            <Button variant="danger" onClick={() => setConfirmReset(true)} disabled={busy}>
+              <RotateCcw size={16} /> Restaurar dados de demonstração
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      <ConfirmDialog
+        open={confirmReset}
+        title="Restaurar dados demo?"
+        message="Todas as alterações feitas neste navegador serão descartadas e substituídas pela base fictícia original."
+        confirmLabel="Restaurar"
+        onConfirm={() => void reset()}
+        onCancel={() => setConfirmReset(false)}
+        busy={busy}
+      />
+    </>
+  )
+}

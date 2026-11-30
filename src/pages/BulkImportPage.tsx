@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, FileText, Sparkles, WandSparkles } from 'lucide-react'
+import { Check, FileText, Sparkles, Trash2, WandSparkles } from 'lucide-react'
 import { useData } from '../context/DataContext'
-import { Badge, Button, Card, CardHead, EmptyState, Field } from '../components/ui'
+import { Badge, Button, Card, CardHead, EmptyState, Field, IconButton } from '../components/ui'
 import { useToast } from '../components/Toast'
 import { brl, numberInput, parseNumber } from '../lib/format'
 import { parseBulkText, type BulkImportResult } from '../lib/bulkImport'
@@ -205,6 +205,7 @@ export function BulkImportPage() {
                   <th>Valor</th>
                   <th>Categoria</th>
                   <th>Status</th>
+                  <th>Ações</th>
                 </tr>
               </thead>
               <tbody>
@@ -249,6 +250,11 @@ export function BulkImportPage() {
                       </select>
                     </td>
                     <td>{data.statuses.find((item) => item.id === row.status_id)?.name ?? '—'}</td>
+                    <td>
+                      <IconButton label={`Descartar lançamento ${row.description}`} onClick={() => setRows((previous) => previous.filter((item) => item.id !== row.id))}>
+                        <Trash2 size={14} />
+                      </IconButton>
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -34,8 +34,8 @@ export function BulkImportPage() {
     [data.categories],
   )
 
-  const preview = () => {
-    const parsed = parseBulkText(text, data, { kind })
+  const preview = (source = text) => {
+    const parsed = parseBulkText(source, data, { kind })
     setResult(parsed)
     setRows(parsed.rows)
     if (!parsed.rows.length) notify('Nenhum lançamento reconhecido. Confira o formato do texto.', true)
@@ -65,7 +65,18 @@ export function BulkImportPage() {
   }
 
   const updateRow = (id: string, patch: Partial<Transaction>) => {
-    setRows((previous) => previous.map((row) => (row.id === id ? { ...row, ...patch } : row)))
+    setRows((previous) =>
+      previous.map((row) => {
+        if (row.id !== id) return row
+        const next = { ...row, ...patch }
+        if (patch.date) {
+          next.month_payment = Number(patch.date.slice(5, 7)) || row.month_payment
+          next.year_payment = Number(patch.date.slice(0, 4)) || row.year_payment
+        }
+        if (patch.category_id && patch.category_id !== row.category_id) next.subcategory_id = ''
+        return next
+      }),
+    )
   }
 
   const confirm = async () => {
@@ -95,7 +106,7 @@ export function BulkImportPage() {
           <p className="page-subtitle">Cole o texto da IA ou leia um PDF. Nada é salvo sem sua confirmação.</p>
         </div>
         <div className="page-actions">
-          <Button variant="ghost" onClick={() => setText(EXAMPLE)}><Sparkles size={16} /> Ver exemplo</Button>
+          <Button variant="ghost" onClick={() => { setText(EXAMPLE); preview(EXAMPLE) }}><Sparkles size={16} /> Ver exemplo</Button>
           <Button onClick={() => pdfRef.current?.click()} disabled={busy}><FileText size={16} /> Ler PDF da fatura</Button>
           <input
             ref={pdfRef}
@@ -137,7 +148,7 @@ export function BulkImportPage() {
             </Field>
           </div>
           <div className="toolbar" style={{ marginTop: 14, marginBottom: 0 }}>
-            <Button variant="primary" onClick={preview} disabled={!text.trim()}><WandSparkles size={16} /> Organizar e pré-visualizar</Button>
+            <Button variant="primary" onClick={() => preview()} disabled={!text.trim()}><WandSparkles size={16} /> Organizar e pré-visualizar</Button>
             {result && <Badge tone={result.rows.length ? 'success' : 'warning'}>{result.rows.length} válidas · {result.skipped} ignoradas</Badge>}
             <span className="inline-note">O processamento do PDF acontece no seu navegador; nada é enviado para serviços externos.</span>
           </div>

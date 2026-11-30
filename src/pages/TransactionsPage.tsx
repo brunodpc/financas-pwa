@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Download, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Download, Pencil, Plus, Trash2, WandSparkles } from 'lucide-react'
 import { useData } from '../context/DataContext'
 import { Button, Card, CardHead, ConfirmDialog, EmptyState, IconButton } from '../components/ui'
 import { useToast } from '../components/Toast'
@@ -127,6 +127,7 @@ export function TransactionsPage() {
         </div>
         <div className="page-actions">
           <Button variant="ghost" onClick={exportCsv} disabled={!rows.length}><Download size={16} /> Exportar CSV</Button>
+          <Button variant="ghost" onClick={() => navigate('/importar')}><WandSparkles size={16} /> Importar em massa</Button>
           <Button variant="primary" onClick={() => navigate('/lancamentos/novo')}><Plus size={17} /> Novo lançamento</Button>
         </div>
       </div>

@@ -12,6 +12,7 @@ PWA (Progressive Web App) de controle financeiro pessoal, inspirado em uma plani
 - **Autocategorização**: ao digitar a descrição, regras regex cadastradas em Tags sugerem a categoria
 - **Catálogos editáveis**: categorias, subcategorias, cartões, contas, pessoas, formas de pagamento, status, tags, configuração do resumo e cofrinhos
 - **Exportação CSV** dos lançamentos filtrados e **backup/importação JSON** de todas as tabelas
+- **Inserção em massa**: cole o texto gerado pela IA (o mesmo que iria para o Sheets) ou leia um **PDF de fatura** no navegador, revise a prévia e confirme tudo de uma vez
 - **Modo demo sem backend**: dados fictícios no `localStorage`, ideal para demonstrar no celular sem configurar nada
 - **Modo nuvem com Supabase**: autenticação e persistência com Row Level Security por usuário
 - **PWA instalável**: funciona como app na tela inicial do celular e abre offline (app shell em cache)
@@ -110,6 +111,19 @@ Se o token ainda não trouxer `drive.file` (erro `SCOPE_INSUFFICIENT`), saia e e
 
 O Drive é **destino de backup**, não fonte da verdade: o banco continua no Supabase, com RLS por usuário. Para revogar o acesso do app ao Drive, o usuário pode remover o app em [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
 
+## Inserção em massa (texto da IA ou PDF)
+
+A tela **Importar em massa** (menu lateral ou botão em Lançamentos) aceita:
+
+- **Tabela copiada do Google Sheets**: colunas separadas por tabulação, `;` ou `,`; cabeçalhos em português (`data`, `descricao`, `valor`, `categoria`, `forma_pagamento`, etc.).
+- **JSON** com uma lista de objetos, usando os mesmos nomes de campos.
+- **Texto livre / linhas de fatura**: cada linha com data, descrição e valor (ex.: `12/11 energia elétrica R$ 238,90`).
+- **PDF**: o arquivo é lido com `pdfjs-dist` **dentro do navegador**. O texto extraído aparece no campo editável; nada é enviado para servidores externos, não há chave de IA no front nem custo de API.
+
+O parser preenche valores padrão a partir dos catálogos, aplica as regras de **Tags** para categorizar quando a coluna não vem preenchida, reconhece valores negativos como despesa e mostra uma prévia editável (data, descrição, valor e categoria) antes de gravar. O botão **Confirmar** usa o mesmo `saveMany` do CRUD, respeitando RLS no modo nuvem.
+
+> PDFs com texto em imagem (faturas escaneadas) precisam de OCR; a extração atual cobre apenas PDFs com texto selecionável. Nesse caso, peça o texto já estruturado à IA e cole na tela.
+
 ## Publicando no GitHub Pages
 
 1. Crie um repositório e envie **o conteúdo desta pasta** como raiz do repositório:
@@ -152,7 +166,7 @@ src/
   components/     UI reutilizável, gráficos, layout, toasts
   context/        DataContext (estado, CRUD, filtros, autenticação)
   lib/            format, seed anonimizado, repository, metrics, supabase
-  pages/          Dashboard, Lançamentos, Formulário, Catálogos, Ajustes, Login
+  pages/          Dashboard, Lançamentos, Formulário, Importar em massa, Catálogos, Ajustes, Login
 supabase/         migração SQL e seed opcional
 .github/workflows deploy do GitHub Pages
 ```
@@ -160,7 +174,7 @@ supabase/         migração SQL e seed opcional
 ## Próximos passos possíveis
 
 - Edição de uma série inteira de parcelas de uma vez
-- Conciliação de faturas e importação de extratos (OFX/CSV)
+- OCR para faturas escaneadas e importação de extratos OFX
 - Gráfico de saldo acumulado e metas por categoria
 - Notificações de vencimento de cartão
 - Login com Google via Supabase OAuth

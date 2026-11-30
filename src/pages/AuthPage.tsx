@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { Wallet } from 'lucide-react'
+import { Chrome, Wallet } from 'lucide-react'
 import { useData } from '../context/DataContext'
 import { Button, Card, CardHead, Field } from '../components/ui'
 import { useToast } from '../components/Toast'
 import { isSignupDisabled } from '../lib/supabase'
 
 export function AuthPage() {
-  const { mode, user, signIn, signUp } = useData()
+  const { mode, user, signIn, signInWithGoogle, signUp } = useData()
   const notify = useToast()
   const navigate = useNavigate()
   const [tab, setTab] = useState<'login' | 'signup'>('login')
@@ -17,6 +17,16 @@ export function AuthPage() {
 
   if (mode === 'demo') return <Navigate to="/" replace />
   if (user) return <Navigate to="/" replace />
+
+  const google = async () => {
+    setBusy(true)
+    try {
+      await signInWithGoogle()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Falha ao entrar com Google.', true)
+      setBusy(false)
+    }
+  }
 
   const submit = async () => {
     if (tab === 'signup' && isSignupDisabled) return
@@ -64,6 +74,12 @@ export function AuthPage() {
             <Field label="Senha"><input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
             <Button variant="primary" onClick={() => void submit()} disabled={busy || !email || !password}>
               {busy ? 'Aguarde...' : tab === 'login' ? 'Entrar' : 'Criar conta'}
+            </Button>
+            <div className="row" style={{ gap: 10 }}>
+              <span className="inline-note" style={{ flex: 1, textAlign: 'center' }}>ou</span>
+            </div>
+            <Button variant="ghost" onClick={() => void google()} disabled={busy}>
+              <Chrome size={16} /> Entrar com Google
             </Button>
           </div>
           <p className="inline-note" style={{ marginTop: 16 }}>

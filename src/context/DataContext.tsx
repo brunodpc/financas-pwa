@@ -16,6 +16,7 @@ import type { DashboardData } from '../lib/metrics'
 
 interface AuthUser {
   email: string
+  provider: string | null
 }
 
 interface DataContextValue {
@@ -35,6 +36,7 @@ interface DataContextValue {
   resetDemo: () => Promise<void>
   importData: (dataset: DataSet) => Promise<void>
   signIn: (email: string, password: string) => Promise<void>
+  signInWithGoogle: () => Promise<void>
   signUp: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
 }
@@ -91,11 +93,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
     setAuthLoading(true)
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user?.email ? { email: session.user.email } : null)
+      setUser(session?.user?.email
+        ? { email: session.user.email, provider: session.user.app_metadata?.provider ?? null }
+        : null)
       setAuthLoading(false)
     })
     void supabase.auth.getSession().then(({ data: sessionData }) => {
-      setUser(sessionData.session?.user?.email ? { email: sessionData.session.user.email } : null)
+      setUser(sessionData.session?.user?.email
+        ? { email: sessionData.session.user.email, provider: sessionData.session.user.app_metadata?.provider ?? null }
+        : null)
       setAuthLoading(false)
       if (sessionData.session) void reload()
     })
@@ -177,6 +183,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
     await reload()
   }, [reload])
 
+  const signInWithGoogle = useCallback(async () => {
+    if (!supabase) return
+    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        scopes: 'openid email profile https://www.googleapis.com/auth/drive.file',
+        redirectTo: window.location.href.split('#')[0],
+      },
+    })
+    if (oauthError) throw new Error(oauthError.message)
+  }, [])
+
   const signUp = useCallback(async (email: string, password: string) => {
     if (!supabase) return
     const { error: signUpError } = await supabase.auth.signUp({ email, password })
@@ -209,10 +227,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       resetDemo,
       importData,
       signIn,
+      signInWithGoogle,
       signUp,
       signOut,
     }),
-    [data, loading, authLoading, error, user, filters, setFilters, dashboard, save, saveMany, remove, reload, resetDemo, importData, signIn, signUp, signOut],
+    [data, loading, authLoading, error, user, filters, setFilters, dashboard, save, saveMany, remove, reload, resetDemo, importData, signIn, signInWithGoogle, signUp, signOut],
   )
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>

@@ -1,17 +1,20 @@
 import { useRef, useState } from 'react'
-import { Download, Database, RotateCcw, Upload } from 'lucide-react'
+import { Cloud, Download, Database, ExternalLink, RotateCcw, Upload } from 'lucide-react'
 import { useData, TABLES } from '../context/DataContext'
 import { Badge, Button, Card, CardHead, ConfirmDialog } from '../components/ui'
 import { useToast } from '../components/Toast'
+import { uploadBackupToDrive } from '../lib/drive'
 import { dateToInput } from '../lib/format'
 import type { DataSet } from '../types'
 
 export function SettingsPage() {
-  const { data, mode, resetDemo, importData } = useData()
+  const { data, mode, user, resetDemo, importData } = useData()
   const notify = useToast()
   const fileRef = useRef<HTMLInputElement>(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [driveBusy, setDriveBusy] = useState(false)
+  const [driveLink, setDriveLink] = useState<string | null>(null)
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -22,6 +25,19 @@ export function SettingsPage() {
     anchor.click()
     URL.revokeObjectURL(url)
     notify('Backup JSON exportado.')
+  }
+
+  const sendToDrive = async () => {
+    setDriveBusy(true)
+    try {
+      const file = await uploadBackupToDrive(data)
+      setDriveLink(file.webViewLink ?? null)
+      notify(`Backup ${file.name} enviado para o Drive.`)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Falha ao enviar para o Drive.', true)
+    } finally {
+      setDriveBusy(false)
+    }
   }
 
   const handleImport = async (file: File | undefined) => {
@@ -108,6 +124,23 @@ export function SettingsPage() {
               onChange={(event) => void handleImport(event.target.files?.[0])}
             />
           </div>
+          {mode === 'supabase' && user?.provider === 'google' && (
+            <div style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+              <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+                <Button variant="ghost" onClick={() => void sendToDrive()} disabled={driveBusy}>
+                  <Cloud size={16} /> {driveBusy ? 'Enviando...' : 'Enviar para o Drive'}
+                </Button>
+                {driveLink && (
+                  <a className="button ghost" href={driveLink} target="_blank" rel="noreferrer">
+                    <ExternalLink size={16} /> Abrir no Drive
+                  </a>
+                )}
+              </div>
+              <p className="inline-note" style={{ marginTop: 10 }}>
+                Cria um arquivo JSON novo no seu Google Drive. O app só acessa arquivos criados por ele (escopo <code>drive.file</code>).
+              </p>
+            </div>
+          )}
           <p className="inline-note" style={{ marginTop: 14 }}>
             A importação sobrescreve registros com o mesmo ID e mantém os demais. Use para migrar entre o modo demo e o Supabase.
           </p>

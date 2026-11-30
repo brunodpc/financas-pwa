@@ -92,6 +92,21 @@ No site publicado, defina `VITE_DISABLE_SIGNUP=true` para esconder a aba "Criar 
 
 Antes de convidar: configure em **Authentication → URL Configuration** a Site URL `https://brunodpc.github.io/financas-pwa/` e o redirect `https://brunodpc.github.io/financas-pwa/**`, e crie os secrets `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` e `VITE_DISABLE_SIGNUP` no repositório (veja o próximo capítulo).
 
+> Para login com Google, mantenha **Allow new users to sign up** ativado no Supabase. O bloqueio real é o trigger da migração `0002` — ele só deixa entrar e-mails presentes na allowlist. O app continua escondendo "Criar conta" quando `VITE_DISABLE_SIGNUP=true`.
+
+## Login com Google e backup no Drive
+
+O botão **Entrar com Google** usa o provider do Supabase. O token de acesso do Google fica na sessão do Supabase (não no `localStorage` do app) e é usado apenas sob demanda, no botão **Enviar para o Drive** em **Ajustes**.
+
+Configuração feita no Google Cloud (projeto `financas-pwa-beta`):
+
+1. **Google Auth Platform → Branding/Público-alvo**: app externo, status "Testando", com os e-mails dos participantes como usuários de teste (limite de 100).
+2. **Acesso a dados**: escopo `https://www.googleapis.com/auth/drive.file` — o app só vê/cria arquivos que ele mesmo gerou, não o Drive inteiro.
+3. **Clientes**: ID do cliente Web com origem `https://brunodpc.github.io` e redirect `https://<projeto>.supabase.co/auth/v1/callback`. O Client Secret vai **somente** no Supabase (Authentication → Providers → Google), nunca no repositório.
+4. No app, `signInWithGoogle()` pede os escopos `openid email profile drive.file`; o Supabase devolve `provider_token` na sessão e `uploadBackupToDrive()` envia um JSON novo via Drive API (`multipart/upload`).
+
+O Drive é **destino de backup**, não fonte da verdade: o banco continua no Supabase, com RLS por usuário. Para revogar o acesso do app ao Drive, o usuário pode remover o app em [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
+
 ## Publicando no GitHub Pages
 
 1. Crie um repositório e envie **o conteúdo desta pasta** como raiz do repositório:

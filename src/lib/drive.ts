@@ -42,11 +42,13 @@ export async function uploadBackupToDrive(dataset: unknown): Promise<DriveBackup
 
   if (!response.ok) {
     const detail = await response.text()
-    throw new Error(
-      detail.length > 180
-        ? 'Falha ao enviar para o Drive. Confirme o consentimento do Google e tente novamente.'
-        : detail,
-    )
+    if (detail.includes('SCOPE_INSUFFICIENT') || detail.includes('insufficient authentication scopes')) {
+      throw new Error('Saia e entre com Google novamente, aprovando o acesso ao Drive nesta sessão.')
+    }
+    if (detail.includes('has not been used') || detail.includes('is disabled')) {
+      throw new Error('Ative a Google Drive API no projeto do Google Cloud e tente novamente.')
+    }
+    throw new Error(detail.length > 180 ? 'Falha ao enviar para o Drive. Tente novamente.' : detail)
   }
 
   return (await response.json()) as DriveBackupResult

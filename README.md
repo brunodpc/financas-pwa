@@ -100,10 +100,13 @@ O botão **Entrar com Google** usa o provider do Supabase. O token de acesso do 
 
 Configuração feita no Google Cloud (projeto `financas-pwa-beta`):
 
-1. **Google Auth Platform → Branding/Público-alvo**: app externo, status "Testando", com os e-mails dos participantes como usuários de teste (limite de 100).
-2. **Acesso a dados**: escopo `https://www.googleapis.com/auth/drive.file` — o app só vê/cria arquivos que ele mesmo gerou, não o Drive inteiro.
-3. **Clientes**: ID do cliente Web com origem `https://brunodpc.github.io` e redirect `https://<projeto>.supabase.co/auth/v1/callback`. O Client Secret vai **somente** no Supabase (Authentication → Providers → Google), nunca no repositório.
-4. No app, `signInWithGoogle()` pede os escopos `openid email profile drive.file`; o Supabase devolve `provider_token` na sessão e `uploadBackupToDrive()` envia um JSON novo via Drive API (`multipart/upload`).
+1. **Google Auth Platform → Branding/Público-alvo**: app externo, status "Testando", com os e-mails dos participantes como usuários de teste (limite de 100). Depois de adicionar e-mails, clique em **Salvar** na página — basta fechar o diálogo sem salvar e o testador continua bloqueado com `403 access_denied`.
+2. **Acesso a dados**: escopo `https://www.googleapis.com/auth/drive.file` — o app só vê/cria arquivos que ele mesmo gerou, não o Drive inteiro. Também é necessário `openid`.
+3. **APIs e serviços → Biblioteca → Google Drive API → Ativar**. Sem isso o upload devolve `403 The Google Drive API has not been used in project ...`.
+4. **Clientes**: ID do cliente Web com origem `https://brunodpc.github.io` e redirect `https://<projeto>.supabase.co/auth/v1/callback`. O Client Secret vai **somente** no Supabase (Authentication → Providers → Google), nunca no repositório.
+5. No app, `signInWithGoogle()` pede os escopos `openid email profile drive.file`; o Supabase devolve `provider_token` na sessão e `uploadBackupToDrive()` envia um JSON novo via Drive API (`multipart/upload`).
+
+Se o token ainda não trouxer `drive.file` (erro `SCOPE_INSUFFICIENT`), saia e entre com Google outra vez para aprovar o consentimento incremental "quer mais acesso". Também é comum a conta ter sido criada por convite por e-mail e depois vinculada ao Google — nesse caso `app_metadata.provider` continua `email`, e o app verifica `app_metadata.providers` para liberar o botão do Drive.
 
 O Drive é **destino de backup**, não fonte da verdade: o banco continua no Supabase, com RLS por usuário. Para revogar o acesso do app ao Drive, o usuário pode remover o app em [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
 

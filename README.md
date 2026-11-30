@@ -49,17 +49,18 @@ O service worker guarda o casco do app em cache, então a navegação abre mesmo
 
 1. Crie um projeto em [supabase.com](https://supabase.com).
 2. Em **SQL Editor**, rode `supabase/migrations/0001_initial.sql`. Isso cria as 11 tabelas com chave composta `(user_id, id)` e políticas de RLS para cada uma.
-3. Para beta fechado, rode também `supabase/migrations/0002_beta_invites.sql` (convites por e-mail/domínio).
-4. Habilite o login por e-mail em **Authentication → Providers** e desative o cadastro livre.
-5. Copie `.env.example` para `.env.local` e preencha:
+3. Rode `supabase/migrations/0003_grants.sql` para conceder privilégios de tabela às roles `anon`/`authenticated`. Sem isso, o RLS existe mas o PostgREST devolve `42501 permission denied`. As tabelas de convite ficam de fora desse grant.
+4. Para beta fechado, rode também `supabase/migrations/0002_beta_invites.sql` (convites por e-mail/domínio).
+5. Habilite o login por e-mail em **Authentication → Providers** e desative o cadastro livre.
+6. Copie `.env.example` para `.env.local` e preencha:
 
    ```env
    VITE_SUPABASE_URL=https://SEU-PROJETO.supabase.co
-   VITE_SUPABASE_ANON_KEY=sua-chave-anon-publica
+   VITE_SUPABASE_ANON_KEY=sb_publishable_ou_anon_key_publica
    VITE_DISABLE_SIGNUP=true
    ```
 
-6. Reinicie o servidor. A tela de login aparecerá; após entrar, o app carregará os dados do usuário.
+7. Reinicie o servidor. A tela de login aparecerá; após entrar, o app carregará os dados do usuário.
 
 Para popular uma conta nova, há duas opções:
 

@@ -122,6 +122,8 @@ A tela **Importar em massa** (menu lateral ou botão em Lançamentos) aceita:
 
 O parser preenche valores padrão a partir dos catálogos, aplica as regras de **Tags** para categorizar quando a coluna não vem preenchida, reconhece valores negativos como despesa e mostra uma prévia editável (data, descrição, valor e categoria) antes de gravar. O botão **Confirmar** usa o mesmo `saveMany` do CRUD, respeitando RLS no modo nuvem.
 
+Quando um campo de categoria, subcategoria, pessoa, cartão, conta, forma de pagamento ou status **não existe no seu usuário**, a importação **cria** esses itens no seu próprio escopo antes de salvar os lançamentos, para que o mapeamento seja feito de uma vez. No modo demo, cria no `localStorage` do próprio navegador.
+
 > PDFs com texto em imagem (faturas escaneadas) precisam de OCR; a extração atual cobre apenas PDFs com texto selecionável. Nesse caso, peça o texto já estruturado à IA e cole na tela.
 
 ## Publicando no GitHub Pages

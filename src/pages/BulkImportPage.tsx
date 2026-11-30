@@ -7,7 +7,7 @@ import { useToast } from '../components/Toast'
 import { brl, numberInput, parseNumber } from '../lib/format'
 import { parseBulkText, type BulkImportResult } from '../lib/bulkImport'
 import { parsePdfFile } from '../lib/pdfImport'
-import type { Transaction } from '../types'
+import type { Database, TableName, Transaction } from '../types'
 
 type Kind = 'despesa' | 'receita'
 
@@ -83,6 +83,20 @@ export function BulkImportPage() {
     if (!rows.length) return
     setBusy(true)
     try {
+      if (result?.catalogs) {
+        const catalogGroups: Array<[TableName, Database[TableName][]]> = [
+          ['categories', result.catalogs.categories],
+          ['subcategories', result.catalogs.subcategories],
+          ['accounts', result.catalogs.accounts],
+          ['cards', result.catalogs.cards],
+          ['people', result.catalogs.people],
+          ['payment_methods', result.catalogs.payment_methods],
+          ['statuses', result.catalogs.statuses],
+        ]
+        for (const [table, createdRows] of catalogGroups) {
+          if (createdRows.length) await saveMany(table, createdRows)
+        }
+      }
       await saveMany('transactions', rows)
       notify(`${rows.length} lançamentos importados com sucesso.`)
       setText('')
@@ -167,7 +181,22 @@ export function BulkImportPage() {
             message="Cole o texto acima e clique em Organizar e pré-visualizar."
           />
         ) : (
-          <div className="table-wrap">
+          <>
+            {result?.catalogs && (
+              <div className="card-body" style={{ paddingTop: 0 }}>
+                <div className="toolbar" style={{ marginBottom: 16 }}>
+                  <Badge tone="primary">Catálogos que serão cadastrados no seu usuário</Badge>
+                  {result.catalogs.categories.length > 0 && <Badge tone="success">+ {result.catalogs.categories.length} categorias</Badge>}
+                  {result.catalogs.subcategories.length > 0 && <Badge tone="success">+ {result.catalogs.subcategories.length} subcategorias</Badge>}
+                  {result.catalogs.people.length > 0 && <Badge tone="success">+ {result.catalogs.people.length} pessoas</Badge>}
+                  {result.catalogs.cards.length > 0 && <Badge tone="success">+ {result.catalogs.cards.length} cartões</Badge>}
+                  {result.catalogs.payment_methods.length > 0 && <Badge tone="success">+ {result.catalogs.payment_methods.length} formas de pagamento</Badge>}
+                  {result.catalogs.accounts.length > 0 && <Badge tone="success">+ {result.catalogs.accounts.length} contas</Badge>}
+                  {result.catalogs.statuses.length > 0 && <Badge tone="success">+ {result.catalogs.statuses.length} status</Badge>}
+                </div>
+              </div>
+            )}
+            <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
@@ -224,7 +253,8 @@ export function BulkImportPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
         {!!rows.length && (
           <div className="card-body" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>

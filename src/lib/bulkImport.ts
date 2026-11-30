@@ -1,5 +1,5 @@
 import { newId } from './format'
-import type { DataSet, Transaction } from '../types'
+import type { Account, Card, Category, DataSet, PaymentMethod, Person, Status, Subcategory, Transaction } from '../types'
 
 type Field =
   | 'id'
@@ -38,10 +38,21 @@ const ALIASES: Record<Field, string[]> = {
   notes: ['observacoes', 'notes', 'obs', 'detalhes'],
 }
 
+export interface BulkImportCatalogs {
+  categories: Category[]
+  subcategories: Subcategory[]
+  accounts: Account[]
+  cards: Card[]
+  people: Person[]
+  payment_methods: PaymentMethod[]
+  statuses: Status[]
+}
+
 export interface BulkImportResult {
   rows: Transaction[]
   skipped: number
   source: 'tabela' | 'json' | 'texto'
+  catalogs: BulkImportCatalogs
 }
 
 const normalize = (value: string) =>
@@ -119,32 +130,138 @@ function findByName<T extends { id: string; name: string }>(items: T[], value: s
   return items.find((item) => normalize(item.name) === term) ?? items.find((item) => normalize(item.name).includes(term))
 }
 
-function defaultIds(data: DataSet, kind: 'despesa' | 'receita') {
-  const byName = <T extends { id: string; name: string }>(items: T[], name: string, fallback: string) =>
-    findByName(items, name)?.id ?? fallback
-  return {
-    category: byName(data.categories, kind === 'receita' ? 'Receitas' : 'Diversos', kind === 'receita' ? 'CAT011' : 'CAT001'),
-    payment: byName(data.payment_methods, 'Pix', 'PAY001'),
-    account: byName(data.accounts, 'Conta principal', 'ACC002'),
-    person: byName(data.people, 'Titular', 'PES001'),
-    status: byName(data.statuses, kind === 'receita' ? 'Recebido' : 'Pago', kind === 'receita' ? 'ST003' : 'ST001'),
-  }
+interface BulkContext {
+  data: DataSet
+  kind: 'despesa' | 'receita'
+  fallbackYear: number
+  categories: Map<string, Category>
+  subcategories: Map<string, Subcategory>
+  accounts: Map<string, Account>
+  cards: Map<string, Card>
+  people: Map<string, Person>
+  paymentMethods: Map<string, PaymentMethod>
+  statuses: Map<string, Status>
 }
 
-function inferCategory(data: DataSet, description: string, fallback: string): string {
+function ensureCategory(ctx: BulkContext, primary: string, fallback: string): { id: string; created?: Category } {
+  const names = Array.from(new Set([primary, fallback].map((name) => name.trim()).filter(Boolean)))
+  for (const name of names) {
+    const term = normalize(name)
+    const existing = ctx.data.categories.find((item) => normalize(item.name) === term)
+    if (existing) return { id: existing.id }
+    const created = ctx.categories.get(term)
+    if (created) return { id: created.id, created }
+    const item: Category = { id: newId('CAT'), name, color: '#3b82f6', icon: '🏷️', active: true }
+    ctx.categories.set(term, item)
+    return { id: item.id, created: item }
+  }
+  return { id: '' }
+}
+
+function ensureSubcategory(ctx: BulkContext, categoryId: string, primary: string, fallback = ''): string {
+  const names = Array.from(new Set([primary, fallback].map((name) => name.trim()).filter(Boolean)))
+  for (const name of names) {
+    const term = normalize(name)
+    const existing = ctx.data.subcategories.find((item) => item.category_id === categoryId && normalize(item.name) === term)
+    if (existing) return existing.id
+    const created = ctx.subcategories.get(`${categoryId}:${term}`)
+    if (created) return created.id
+    const item: Subcategory = { id: newId('SUB'), category_id: categoryId, name, active: true }
+    ctx.subcategories.set(`${categoryId}:${term}`, item)
+    return item.id
+  }
+  return ''
+}
+
+function ensureAccount(ctx: BulkContext, primary: string, fallback = 'Conta principal'): string {
+  const names = Array.from(new Set([primary, fallback].map((name) => name.trim()).filter(Boolean)))
+  for (const name of names) {
+    const term = normalize(name)
+    const existing = ctx.data.accounts.find((item) => normalize(item.name) === term)
+    if (existing) return existing.id
+    const created = ctx.accounts.get(term)
+    if (created) return created.id
+    const item: Account = { id: newId('ACC'), name, type: 'Corrente', initial_balance: 0 }
+    ctx.accounts.set(term, item)
+    return item.id
+  }
+  return ''
+}
+
+function ensurePerson(ctx: BulkContext, primary: string, fallback = 'Titular'): string {
+  const names = Array.from(new Set([primary, fallback].map((name) => name.trim()).filter(Boolean)))
+  for (const name of names) {
+    const term = normalize(name)
+    const existing = ctx.data.people.find((item) => normalize(item.name) === term)
+    if (existing) return existing.id
+    const created = ctx.people.get(term)
+    if (created) return created.id
+    const item: Person = { id: newId('PES'), name, relationship: 'Contato', active: true }
+    ctx.people.set(term, item)
+    return item.id
+  }
+  return ''
+}
+
+function ensureCard(ctx: BulkContext, primary: string, fallback = 'Cartão'): string {
+  const names = Array.from(new Set([primary, fallback].map((name) => name.trim()).filter(Boolean)))
+  for (const name of names) {
+    const term = normalize(name)
+    const existing = ctx.data.cards.find((item) => normalize(item.name) === term)
+    if (existing) return existing.id
+    const created = ctx.cards.get(term)
+    if (created) return created.id
+    const item: Card = { id: newId('CARD'), name, account_id: ensureAccount(ctx, primary, fallback), limit_amount: 0, closing_day: 10, due_day: 20, active: true }
+    ctx.cards.set(term, item)
+    return item.id
+  }
+  return ''
+}
+
+function ensurePaymentMethod(ctx: BulkContext, primary: string, fallback = 'Pix'): string {
+  const names = Array.from(new Set([primary, fallback].map((name) => name.trim()).filter(Boolean)))
+  for (const name of names) {
+    const term = normalize(name)
+    const existing = ctx.data.payment_methods.find((item) => normalize(item.name) === term)
+    if (existing) return existing.id
+    const created = ctx.paymentMethods.get(term)
+    if (created) return created.id
+    const item: PaymentMethod = { id: newId('PAY'), name }
+    ctx.paymentMethods.set(term, item)
+    return item.id
+  }
+  return ''
+}
+
+function ensureStatus(ctx: BulkContext, primary: string, fallback: string): string {
+  const names = Array.from(new Set([primary, fallback].map((name) => name.trim()).filter(Boolean)))
+  for (const name of names) {
+    const term = normalize(name)
+    const existing = ctx.data.statuses.find((item) => normalize(item.name) === term)
+    if (existing) return existing.id
+    const created = ctx.statuses.get(term)
+    if (created) return created.id
+    const item: Status = { id: newId('ST'), name }
+    ctx.statuses.set(term, item)
+    return item.id
+  }
+  return ''
+}
+
+function inferCategoryLabel(ctx: BulkContext, description: string): string {
   const text = normalize(description)
-  for (const tag of data.tags) {
+  for (const tag of ctx.data.tags) {
     if (!tag.pattern.trim() || !text) continue
     try {
       if (new RegExp(normalize(tag.pattern), 'i').test(text)) {
-        const match = findByName(data.categories, tag.group_name)
-        if (match) return match.id
+        const match = findByName(ctx.data.categories, tag.group_name)
+        if (match) return ctx.data.categories.find((item) => item.id === match.id)?.name ?? tag.group_name
       }
     } catch {
       /* ignora expressões inválidas cadastradas pelo usuário */
     }
   }
-  return fallback
+  return ctx.kind === 'receita' ? 'Receitas' : 'Diversos'
 }
 
 interface RawRecord {
@@ -166,21 +283,22 @@ interface RawRecord {
   notes?: string
 }
 
-function recordToTransaction(record: RawRecord, data: DataSet, fallbackYear: number, kind: 'despesa' | 'receita'): Transaction | null {
-  const date = parseDate(record.date ?? '', fallbackYear)
+function recordToTransaction(ctx: BulkContext, record: RawRecord): Transaction | null {
+  const date = parseDate(record.date ?? '', ctx.fallbackYear)
   const amount = parseAmount(record.amount ?? '')
   const description = (record.description ?? '').trim()
   if (!date || amount === null || !description) return null
 
-  const isIncome = amount < 0 || kind === 'receita'
-  const defaults = defaultIds(data, isIncome ? 'receita' : 'despesa')
-  const categoryLabel = record.category ?? ''
-  const categoryId = categoryLabel
-    ? (findByName(data.categories, categoryLabel)?.id ?? defaults.category)
-    : inferCategory(data, description, defaults.category)
-  const subcategory = record.subcategory
-    ? findByName(data.subcategories.filter((item) => item.category_id === categoryId), record.subcategory)?.id ?? ''
-    : ''
+  const fallbackCategory = ctx.kind === 'receita' ? 'Receitas' : 'Diversos'
+  const categoryLabel = record.category?.trim() || inferCategoryLabel(ctx, description)
+  const categoryResolution = ensureCategory(ctx, categoryLabel, fallbackCategory)
+  const categoryId = categoryResolution.id
+  const subcategory = record.subcategory ? ensureSubcategory(ctx, categoryId, record.subcategory) : ''
+  const paymentResolution = ensurePaymentMethod(ctx, record.payment ?? '', 'Pix')
+  const cardId = record.card ? ensureCard(ctx, record.card) : ''
+  const account = ensureAccount(ctx, record.account ?? '', 'Conta principal')
+  const person = ensurePerson(ctx, record.person ?? '', 'Titular')
+  const status = ensureStatus(ctx, record.status ?? '', ctx.kind === 'receita' ? 'Recebido' : 'Pago')
   const monthPayment = Number(record.monthPayment) || Number(date.slice(5, 7))
   const yearPayment = Number(record.yearPayment) || Number(date.slice(0, 4))
   const totalInstallments = Number(record.totalInstallments) || null
@@ -192,13 +310,13 @@ function recordToTransaction(record: RawRecord, data: DataSet, fallbackYear: num
     date,
     description,
     amount: Math.abs(amount),
-    payment_method_id: record.payment ? (findByName(data.payment_methods, record.payment)?.id ?? defaults.payment) : defaults.payment,
+    payment_method_id: paymentResolution,
     category_id: categoryId,
     subcategory_id: subcategory,
-    card_id: record.card ? (findByName(data.cards, record.card)?.id ?? '') : '',
-    account_id: record.account ? (findByName(data.accounts, record.account)?.id ?? defaults.account) : defaults.account,
-    person_id: record.person ? (findByName(data.people, record.person)?.id ?? defaults.person) : defaults.person,
-    status_id: record.status ? (findByName(data.statuses, record.status)?.id ?? defaults.status) : defaults.status,
+    card_id: cardId,
+    account_id: account,
+    person_id: person,
+    status_id: status,
     installment,
     total_installments: totalInstallments && totalInstallments > 1 ? totalInstallments : null,
     total_amount: totalInstallments && totalInstallments > 1 ? Math.abs(amount) * totalInstallments : null,
@@ -246,7 +364,29 @@ export function parseBulkText(
   const fallbackYear = new Date().getFullYear()
   const kind = options.kind ?? 'despesa'
   const trimmed = text.trim()
-  if (!trimmed) return { rows: [], skipped: 0, source: 'tabela' }
+  const emptyCatalogs: BulkImportCatalogs = {
+    categories: [],
+    subcategories: [],
+    accounts: [],
+    cards: [],
+    people: [],
+    payment_methods: [],
+    statuses: [],
+  }
+  if (!trimmed) return { rows: [], skipped: 0, source: 'tabela', catalogs: emptyCatalogs }
+
+  const ctx: BulkContext = {
+    data,
+    kind,
+    fallbackYear,
+    categories: new Map(),
+    subcategories: new Map(),
+    accounts: new Map(),
+    cards: new Map(),
+    people: new Map(),
+    paymentMethods: new Map(),
+    statuses: new Map(),
+  }
 
   let records: RawRecord[] = []
   let source: BulkImportResult['source'] = 'tabela'
@@ -296,7 +436,21 @@ export function parseBulkText(
   }
 
   const rows = records
-    .map((record) => recordToTransaction(record, data, fallbackYear, kind))
+    .map((record) => recordToTransaction(ctx, record))
     .filter((row): row is Transaction => Boolean(row))
-  return { rows, skipped: records.length - rows.length, source }
+  const created = (map: Map<string, unknown>) => Array.from(map.values()).filter(Boolean)
+  return {
+    rows,
+    skipped: records.length - rows.length,
+    source,
+    catalogs: {
+      categories: created(ctx.categories) as Category[],
+      subcategories: created(ctx.subcategories) as Subcategory[],
+      accounts: created(ctx.accounts) as Account[],
+      cards: created(ctx.cards) as Card[],
+      people: created(ctx.people) as Person[],
+      payment_methods: created(ctx.paymentMethods) as PaymentMethod[],
+      statuses: created(ctx.statuses) as Status[],
+    },
+  }
 }

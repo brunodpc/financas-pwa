@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { DataProvider } from './context/DataContext'
 import { ToastProvider } from './components/Toast'
 import { Layout } from './components/Layout'
@@ -11,7 +11,7 @@ import { AuthPage } from './pages/AuthPage'
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <HashRouter>
       <ToastProvider>
         <DataProvider>
           <Routes>
@@ -28,6 +28,6 @@ export default function App() {
           </Routes>
         </DataProvider>
       </ToastProvider>
-    </BrowserRouter>
+    </HashRouter>
   )
 }

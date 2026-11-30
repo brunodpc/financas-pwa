@@ -1,3 +1,4 @@
+import type { Session } from '@supabase/supabase-js'
 import {
   createContext,
   useCallback,
@@ -17,6 +18,16 @@ import type { DashboardData } from '../lib/metrics'
 interface AuthUser {
   email: string
   provider: string | null
+}
+
+/** A conta pode ter sido criada por e-mail e depois vinculada ao Google. */
+function authUserFromSession(session: Session | null): AuthUser | null {
+  if (!session?.user?.email) return null
+  const meta = session.user.app_metadata as { provider?: string; providers?: string[] }
+  return {
+    email: session.user.email,
+    provider: meta.providers?.includes('google') ? 'google' : meta.provider ?? null,
+  }
 }
 
 interface DataContextValue {
@@ -93,15 +104,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
     setAuthLoading(true)
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user?.email
-        ? { email: session.user.email, provider: session.user.app_metadata?.provider ?? null }
-        : null)
+      setUser(authUserFromSession(session))
       setAuthLoading(false)
     })
     void supabase.auth.getSession().then(({ data: sessionData }) => {
-      setUser(sessionData.session?.user?.email
-        ? { email: sessionData.session.user.email, provider: sessionData.session.user.app_metadata?.provider ?? null }
-        : null)
+      setUser(authUserFromSession(sessionData.session))
       setAuthLoading(false)
       if (sessionData.session) void reload()
     })

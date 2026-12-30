@@ -1,12 +1,13 @@
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, FileText, Sparkles, Trash2, WandSparkles } from 'lucide-react'
+import { Check, FileText, Sparkles, Trash2, WandSparkles, MoreHorizontal, AlertTriangle } from 'lucide-react'
 import { useData } from '../context/DataContext'
-import { Badge, Button, Card, CardHead, EmptyState, Field, IconButton } from '../components/ui'
+import { Badge, Button, Card, CardHead, EmptyState, Field, IconButton, Modal } from '../components/ui'
 import { useToast } from '../components/Toast'
 import { brl, numberInput, parseNumber } from '../lib/format'
 import { parseBulkText, type BulkImportResult } from '../lib/bulkImport'
 import { parsePdfFile } from '../lib/pdfImport'
+import { parseXlsxFile } from '../lib/xlsx'
 import type { Database, TableName, Transaction } from '../types'
 
 type Kind = 'despesa' | 'receita'
@@ -16,28 +17,52 @@ const EXAMPLE = `data\tdescricao\tvalor\tcategoria\tforma_pagamento
 13/11/2026\tSupermercado\t-412,35\tMercado\tDébito
 15/11/2026\tSalário\t5200,00\tReceitas\tPix`
 
+type EditableRow = Transaction & { _editing?: boolean; _statusOpen?: boolean }
+
 export function BulkImportPage() {
   const { data, saveMany } = useData()
   const notify = useToast()
   const navigate = useNavigate()
   const pdfRef = useRef<HTMLInputElement>(null)
+  const xlsxRef = useRef<HTMLInputElement>(null)
   const [text, setText] = useState('')
   const [kind, setKind] = useState<Kind>('despesa')
   const [result, setResult] = useState<BulkImportResult | null>(null)
-  const [rows, setRows] = useState<Transaction[]>([])
+  const [rows, setRows] = useState<EditableRow[]>([])
   const [busy, setBusy] = useState(false)
   const [pdfName, setPdfName] = useState<string | null>(null)
+  const [statusModalRow, setStatusModalRow] = useState<EditableRow | null>(null)
 
   const total = useMemo(() => rows.reduce((sum, row) => sum + row.amount, 0), [rows])
-  const categoryNames = useMemo(
-    () => new Map(data.categories.map((item) => [item.id, item.name])),
-    [data.categories],
+  const statusNames = useMemo(
+    () => new Map(data.statuses.map((item) => [item.id, item.name])),
+    [data.statuses],
   )
+
+  const activeCategories = data.categories.filter((c) => c.active)
+  const activePayments = data.payment_methods
+  const activeCards = data.cards
+  const activeAccounts = data.accounts
+  const activePeople = data.people
+  const activeStatuses = data.statuses
 
   const preview = (source = text) => {
     const parsed = parseBulkText(source, data, { kind })
     setResult(parsed)
-    setRows(parsed.rows)
+    // Normalize empty FK strings to empty string for UI selects (updateRow converts '' -> null on save)
+    const normalized = parsed.rows.map((r) => ({
+      ...r,
+      payment_method_id: r.payment_method_id || '',
+      category_id: r.category_id || '',
+      subcategory_id: r.subcategory_id || '',
+      card_id: r.card_id || '',
+      account_id: r.account_id || '',
+      person_id: r.person_id || '',
+      status_id: r.status_id || '',
+      tag_id: r.tag_id || '',
+      notes: r.notes ?? '',
+    }))
+    setRows(normalized)
     if (!parsed.rows.length) notify('Nenhum lançamento reconhecido. Confira o formato do texto.', true)
   }
 
@@ -49,7 +74,19 @@ export function BulkImportPage() {
       setText(parsed.text)
       setPdfName(file.name)
       setResult(parsed.result)
-      setRows(parsed.result.rows)
+      const normalized = parsed.result.rows.map((r) => ({
+        ...r,
+        payment_method_id: r.payment_method_id || '',
+        category_id: r.category_id || '',
+        subcategory_id: r.subcategory_id || '',
+        card_id: r.card_id || '',
+        account_id: r.account_id || '',
+        person_id: r.person_id || '',
+        status_id: r.status_id || '',
+        tag_id: r.tag_id || '',
+        notes: r.notes ?? '',
+      }))
+      setRows(normalized)
       notify(
         parsed.result.rows.length
           ? `${parsed.result.rows.length} linhas extraídas do PDF. Revise antes de salvar.`
@@ -64,7 +101,28 @@ export function BulkImportPage() {
     }
   }
 
-  const updateRow = (id: string, patch: Partial<Transaction>) => {
+  const readXlsx = async (file: File | undefined) => {
+    if (!file) return
+    setBusy(true)
+    try {
+      const txt = await parseXlsxFile(file)
+      setText(txt)
+      setPdfName(file.name)
+      preview(txt)
+      notify('Planilha lida. Revise os lançamentos antes de salvar.')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Não foi possível ler a planilha.', true)
+    } finally {
+      setBusy(false)
+      if (xlsxRef.current) xlsxRef.current.value = ''
+    }
+  }
+
+  const downloadTemplate = () => {
+    void import('../lib/xlsx').then((m) => m.downloadTemplateXlsx())
+  }
+
+  const updateRow = (id: string, patch: Partial<EditableRow>) => {
     setRows((previous) =>
       previous.map((row) => {
         if (row.id !== id) return row
@@ -74,9 +132,22 @@ export function BulkImportPage() {
           next.year_payment = Number(patch.date.slice(0, 4)) || row.year_payment
         }
         if (patch.category_id && patch.category_id !== row.category_id) next.subcategory_id = ''
+        // sanitize FK: empty string -> null
+        for (const key of Object.keys(next)) {
+          if (key.endsWith('_id') && (next as Record<string, unknown>)[key] === '') {
+            ;(next as Record<string, unknown>)[key] = null
+          }
+        }
         return next
       }),
     )
+  }
+
+  const openStatusModal = (row: EditableRow) => setStatusModalRow(row)
+  const closeStatusModal = () => setStatusModalRow(null)
+  const confirmStatusChange = (row: EditableRow, newStatusId: string | null) => {
+    updateRow(row.id, { status_id: (newStatusId ?? '') as EditableRow['status_id'] })
+    closeStatusModal()
   }
 
   const confirm = async () => {
@@ -97,7 +168,17 @@ export function BulkImportPage() {
           if (createdRows.length) await saveMany(table, createdRows)
         }
       }
-      await saveMany('transactions', rows)
+      // final sanitization before send
+      const cleanRows = rows.map((r) => {
+        const clean: Record<string, unknown> = { ...r }
+        for (const key of Object.keys(clean)) {
+          if (key.endsWith('_id') && clean[key] === '') clean[key] = null
+        }
+        delete clean._editing
+        delete clean._statusOpen
+        return clean as unknown as Transaction
+      })
+      await saveMany('transactions', cleanRows)
       notify(`${rows.length} lançamentos importados com sucesso.`)
       setText('')
       setRows([])
@@ -117,17 +198,25 @@ export function BulkImportPage() {
         <div>
           <div className="eyebrow">Automação</div>
           <h1 className="page-title">Inserção em massa</h1>
-          <p className="page-subtitle">Cole o texto da IA ou leia um PDF. Nada é salvo sem sua confirmação.</p>
+          <p className="page-subtitle">Cole o texto da IA, leia um PDF ou importe .xlsx. Nada é salvo sem sua confirmação.</p>
         </div>
         <div className="page-actions">
           <Button variant="ghost" onClick={() => { setText(EXAMPLE); preview(EXAMPLE) }}><Sparkles size={16} /> Ver exemplo</Button>
           <Button onClick={() => pdfRef.current?.click()} disabled={busy}><FileText size={16} /> Ler PDF da fatura</Button>
+          <Button variant="ghost" onClick={downloadTemplate}><FileText size={16} /> Baixar modelo .xlsx</Button>
           <input
             ref={pdfRef}
             type="file"
             accept="application/pdf,.pdf"
             hidden
             onChange={(event) => void readPdf(event.target.files?.[0])}
+          />
+          <input
+            ref={xlsxRef}
+            type="file"
+            accept="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx"
+            hidden
+            onChange={(event) => void readXlsx(event.target.files?.[0])}
           />
         </div>
       </div>
@@ -164,7 +253,7 @@ export function BulkImportPage() {
           <div className="toolbar" style={{ marginTop: 14, marginBottom: 0 }}>
             <Button variant="primary" onClick={() => preview()} disabled={!text.trim()}><WandSparkles size={16} /> Organizar e pré-visualizar</Button>
             {result && <Badge tone={result.rows.length ? 'success' : 'warning'}>{result.rows.length} válidas · {result.skipped} ignoradas</Badge>}
-            <span className="inline-note">O processamento do PDF acontece no seu navegador; nada é enviado para serviços externos.</span>
+            <span className="inline-note">O processamento do PDF e .xlsx acontece no seu navegador; nada é enviado para serviços externos.</span>
           </div>
         </div>
       </Card>
@@ -172,13 +261,13 @@ export function BulkImportPage() {
       <Card style={{ marginTop: 18 }}>
         <CardHead
           title="Prévia dos lançamentos"
-          hint="Você pode ajustar data, descrição, valor e categoria antes de confirmar."
+          hint="Edite qualquer campo clicando. Status abre modal para escolha. Parcelas: preencha Parcela Atual e Total Parcelas para compras parceladas."
           action={rows.length ? <Badge tone="primary">Total {brl(total)}</Badge> : undefined}
         />
         {!rows.length ? (
           <EmptyState
             title="Nada para revisar ainda"
-            message="Cole o texto acima e clique em Organizar e pré-visualizar."
+            message="Cole o texto acima e clique em Organizar e pré-visualizar, ou use Ler PDF / .xlsx."
           />
         ) : (
           <>
@@ -203,9 +292,19 @@ export function BulkImportPage() {
                   <th>Data</th>
                   <th>Descrição</th>
                   <th>Valor</th>
+                  <th>Forma Pagto</th>
                   <th>Categoria</th>
+                  <th>Subcategoria</th>
+                  <th>Conta</th>
+                  <th>Cartão</th>
+                  <th>Pessoa</th>
                   <th>Status</th>
-                  <th>Ações</th>
+                  <th>Parcela</th>
+                  <th>Total Parc</th>
+                  <th>Vlr Total</th>
+                  <th>Tag</th>
+                  <th>Obs</th>
+                  <th style={{ width: 48 }}>Ações</th>
                 </tr>
               </thead>
               <tbody>
@@ -239,19 +338,140 @@ export function BulkImportPage() {
                     <td>
                       <select
                         className="select"
-                        style={{ minWidth: 150 }}
-                        value={row.category_id}
-                        onChange={(event) => updateRow(row.id, { category_id: event.target.value })}
+                        style={{ minWidth: 140 }}
+                        value={row.payment_method_id || ''}
+                        onChange={(event) => updateRow(row.id, { payment_method_id: event.target.value })}
                       >
-                        {data.categories.filter((item) => item.active).map((item) => (
-                          <option key={item.id} value={item.id}>{item.name}</option>
-                        ))}
-                        {!categoryNames.has(row.category_id) && <option value={row.category_id}>Categoria padrão</option>}
+                        <option value="">—</option>
+                        {activePayments.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                       </select>
                     </td>
-                    <td>{data.statuses.find((item) => item.id === row.status_id)?.name ?? '—'}</td>
                     <td>
-                      <IconButton label={`Descartar lançamento ${row.description}`} onClick={() => setRows((previous) => previous.filter((item) => item.id !== row.id))}>
+                      <select
+                        className="select"
+                        style={{ minWidth: 150 }}
+                        value={row.category_id || ''}
+                        onChange={(event) => updateRow(row.id, { category_id: event.target.value })}
+                      >
+                        <option value="">—</option>
+                        {activeCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </select>
+                    </td>
+                    <td>
+                      <select
+                        className="select"
+                        style={{ minWidth: 150 }}
+                        value={row.subcategory_id || ''}
+                        onChange={(event) => updateRow(row.id, { subcategory_id: event.target.value })}
+                        disabled={!row.category_id}
+                      >
+                        <option value="">—</option>
+                        {data.subcategories
+                          .filter((s) => s.category_id === row.category_id)
+                          .map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </select>
+                    </td>
+                    <td>
+                      <select
+                        className="select"
+                        style={{ minWidth: 130 }}
+                        value={row.account_id || ''}
+                        onChange={(event) => updateRow(row.id, { account_id: event.target.value })}
+                      >
+                        <option value="">—</option>
+                        {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      </select>
+                    </td>
+                    <td>
+                      <select
+                        className="select"
+                        style={{ minWidth: 130 }}
+                        value={row.card_id || ''}
+                        onChange={(event) => updateRow(row.id, { card_id: event.target.value })}
+                      >
+                        <option value="">—</option>
+                        {activeCards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </select>
+                    </td>
+                    <td>
+                      <select
+                        className="select"
+                        style={{ minWidth: 130 }}
+                        value={row.person_id || ''}
+                        onChange={(event) => updateRow(row.id, { person_id: event.target.value })}
+                      >
+                        <option value="">—</option>
+                        {activePeople.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ flex: 1 }}>{statusNames.get(row.status_id) ?? '—'}</span>
+                        <IconButton
+                          label="Alterar status"
+                          onClick={() => openStatusModal(row)}
+                        >
+                          <MoreHorizontal size={14} />
+                        </IconButton>
+                      </div>
+                    </td>
+                    <td className="num">
+                      <input
+                        className="input"
+                        type="number"
+                        min="1"
+                        style={{ width: 70, textAlign: 'center' }}
+                        value={row.installment ?? ''}
+                        onChange={(event) => updateRow(row.id, { installment: event.target.value ? Number(event.target.value) : null })}
+                        placeholder="1"
+                      />
+                    </td>
+                    <td className="num">
+                      <input
+                        className="input"
+                        type="number"
+                        min="1"
+                        style={{ width: 70, textAlign: 'center' }}
+                        value={row.total_installments ?? ''}
+                        onChange={(event) => updateRow(row.id, { total_installments: event.target.value ? Number(event.target.value) : null })}
+                        placeholder="1"
+                      />
+                    </td>
+                    <td className="num">
+                      <input
+                        className="input"
+                        style={{ minWidth: 100, textAlign: 'right' }}
+                        value={row.total_amount != null ? numberInput(row.total_amount) : ''}
+                        onChange={(event) => updateRow(row.id, { total_amount: event.target.value ? parseNumber(event.target.value) : null })}
+                        placeholder="auto"
+                      />
+                    </td>
+                    <td>
+                      <select
+                        className="select"
+                        style={{ minWidth: 100 }}
+                        value={row.tag_id || ''}
+                        onChange={(event) => updateRow(row.id, { tag_id: event.target.value })}
+                      >
+                        <option value="">—</option>
+                        {data.tags.map((t) => <option key={t.id} value={t.id}>{t.group_name} · {t.name}</option>)}
+                      </select>
+                    </td>
+                    <td>
+                      <input
+                        className="input"
+                        style={{ minWidth: 140 }}
+                        value={row.notes ?? ''}
+                        onChange={(event) => updateRow(row.id, { notes: event.target.value })}
+                        placeholder="—"
+                      />
+                    </td>
+                    <td>
+                      <IconButton
+                        label={`Descartar lançamento ${row.description}`}
+                        onClick={() => setRows((previous) => previous.filter((item) => item.id !== row.id))}
+                        className="danger"
+                      >
                         <Trash2 size={14} />
                       </IconButton>
                     </td>
@@ -260,15 +480,52 @@ export function BulkImportPage() {
               </tbody>
             </table>
             </div>
+
+            <Modal open={!!statusModalRow} onClose={closeStatusModal} title="Alterar status do lançamento">
+              {statusModalRow && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <p style={{ margin: 0, fontSize: 14, color: 'var(--text-muted)' }}>
+                    {statusModalRow.description} · {brl(statusModalRow.amount)} · {statusModalRow.date}
+                  </p>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 8 }}>
+                    {activeStatuses.map((st) => (
+                      <Button
+                        key={st.id}
+                        variant={statusModalRow.status_id === st.id ? 'primary' : 'ghost'}
+                        onClick={() => confirmStatusChange(statusModalRow, st.id)}
+                      >
+                        {st.name}
+                      </Button>
+                    ))}
+                    <Button variant="ghost" onClick={() => confirmStatusChange(statusModalRow, null)}>
+                      Limpar
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Modal>
+
+            {result?.meta?.warnings && result.meta.warnings.length > 0 && (
+              <div className="card-body" style={{ marginTop: 12, padding: 12, background: 'var(--warn-bg)', borderRadius: 8, border: '1px solid var(--warn-border)' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                  <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2, color: 'var(--warn-color)' }} />
+                  <div>
+                    <strong>Avisos:</strong>
+                    <ul style={{ margin: '8px 0 0 18px', fontSize: 13, color: 'var(--warn-color)' }}>
+                      {result.meta.warnings.map((w, i) => <li key={i}>{w}</li>)}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="card-body" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <Button variant="ghost" onClick={() => { setRows([]); setResult(null) }}>Descartar</Button>
+              <Button variant="primary" onClick={() => void confirm()} disabled={busy}>
+                <Check size={16} /> Confirmar {rows.length} lançamentos
+              </Button>
+            </div>
           </>
-        )}
-        {!!rows.length && (
-          <div className="card-body" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-            <Button variant="ghost" onClick={() => { setRows([]); setResult(null) }}>Descartar</Button>
-            <Button variant="primary" onClick={() => void confirm()} disabled={busy}>
-              <Check size={16} /> Confirmar {rows.length} lançamentos
-            </Button>
-          </div>
         )}
       </Card>
     </>

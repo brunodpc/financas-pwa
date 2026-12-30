@@ -1,4 +1,5 @@
 import type { ConfigItem, DataSet, Transaction } from '../types'
+import { isIncomeCategory as isIncomeCategoryFn } from '../lib/catalogMatch'
 
 export interface DashboardFilters {
   month: number
@@ -47,10 +48,19 @@ export interface DashboardData {
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 
+const norm = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
 export function computeDashboard(data: DataSet, filters: DashboardFilters): DashboardData {
   const statusName = (id: string) => data.statuses.find((status) => status.id === id)?.name ?? ''
   const categoryOf = (id: string) => data.categories.find((category) => category.id === id)
-  const effective = (transaction: Transaction) => ['Pago', 'Recebido'].includes(statusName(transaction.status_id))
+  const isIncome = (transaction: Transaction) => isIncomeCategoryFn(data, transaction.category_id)
+  // Receita só conta quando a categoria é de receita E o status é "Recebido";
+  // despesa só conta quando não é de receita E o status é "Pago".
+  const effective = (transaction: Transaction) => {
+    const status = norm(statusName(transaction.status_id))
+    if (isIncome(transaction)) return status === 'recebido'
+    return status === 'pago'
+  }
 
   const scoped = data.transactions.filter(
     (transaction) =>
@@ -113,7 +123,7 @@ export function computeDashboard(data: DataSet, filters: DashboardFilters): Dash
 
   const categories = Object.values(
     effectiveScoped.reduce<Record<string, LineItem>>((acc, transaction) => {
-      if (transaction.category_id === 'CAT011') return acc
+      if (isIncome(transaction)) return acc
       const category = categoryOf(transaction.category_id)
       const key = transaction.category_id || 'sem-categoria'
       if (!acc[key]) {
@@ -142,10 +152,10 @@ export function computeDashboard(data: DataSet, filters: DashboardFilters): Dash
         (!filters.personId || transaction.person_id === filters.personId),
     )
     const incomeValue = sum(
-      rows.filter((t) => t.category_id === 'CAT011' && statusName(t.status_id) === 'Recebido').map((t) => Math.abs(t.amount)),
+      rows.filter((t) => isIncome(t) && norm(statusName(t.status_id)) === 'recebido').map((t) => Math.abs(t.amount)),
     )
     const expenseValue = sum(
-      rows.filter((t) => t.category_id !== 'CAT011' && effective(t)).map(amount),
+      rows.filter((t) => !isIncome(t) && effective(t)).map(amount),
     )
     return { label: `${String(month).padStart(2, '0')}/${String(year).slice(2)}`, income: incomeValue, expense: expenseValue }
   })

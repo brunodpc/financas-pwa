@@ -54,23 +54,32 @@ export async function loadAll(): Promise<DataSet> {
 export async function upsertRows<K extends TableName>(table: K, rows: Database[K][]): Promise<Database[K][]> {
   if (!rows.length) return rows
 
+  // Nunca enviar strings vazias em chaves estrangeiras: converta '' → null.
+  const cleanRows = rows.map((row) => {
+    const cleaned: Record<string, unknown> = { ...row }
+    for (const key of Object.keys(cleaned)) {
+      if (key.endsWith('_id') && cleaned[key] === '') cleaned[key] = null
+    }
+    return cleaned as unknown as Database[K]
+  })
+
   if (!supabase) {
     const dataset = ensureLocal()
     const list = dataset[table] as Database[K][]
-    for (const row of rows) {
+    for (const row of cleanRows) {
       const index = list.findIndex((current) => current.id === row.id)
       if (index >= 0) list[index] = row
       else list.push(row)
     }
     persistLocal()
-    return rows
+    return cleanRows
   }
 
   const userId = (await supabase.auth.getUser()).data.user?.id ?? null
-  const payload = rows.map((row) => ({ ...row, user_id: userId }))
+  const payload = cleanRows.map((row) => ({ ...row, user_id: userId }))
   const { data, error } = await supabase.from(table).upsert(payload).select()
   if (error) throw new Error(`Falha ao salvar em ${table}: ${error.message}`)
-  return (data ?? rows) as Database[K][]
+  return (data ?? cleanRows) as Database[K][]
 }
 
 export async function upsertRow<K extends TableName>(table: K, row: Database[K]): Promise<Database[K]> {

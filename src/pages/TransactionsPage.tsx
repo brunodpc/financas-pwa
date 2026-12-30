@@ -29,8 +29,8 @@ export function TransactionsPage() {
   const [busy, setBusy] = useState(false)
 
   // Ler query params na primeira carga: ?pessoa=ID&mes=1&ano=2027&cartao=ID
+  const [searchParams] = useSearchParams()
   useEffect(() => {
-    const [searchParams] = useSearchParams()
     const qPessoa = searchParams.get('pessoa')
     const qMes = searchParams.get('mes')
     const qAno = searchParams.get('ano')
@@ -43,7 +43,7 @@ export function TransactionsPage() {
       // Note: não temos setFilters aqui; o componente já sincroniza com filters global via useEffect abaixo
       // mas podemos forçar via navegação se necessário. Por ora, apenas mes/ano/pessoa.
     }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [searchParams, data.people])
 
   useEffect(() => {
     setMonth(filters.month)

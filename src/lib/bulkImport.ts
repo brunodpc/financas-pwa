@@ -45,7 +45,7 @@ export function calculateBillingMonth(
   const month = Number(purchaseDate.slice(5, 7))
   const day = Number(purchaseDate.slice(8, 10))
   if (!year || !month || !day) return { month, year }
-  if (day <= closingDay) return { month, year }
+  if (day < closingDay) return { month, year }
   // Passou do fechamento -> fatura do mês seguinte
   if (month === 12) return { month: 1, year: year + 1 }
   return { month: month + 1, year }

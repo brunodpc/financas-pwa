@@ -25,6 +25,7 @@ export function BulkImportPage() {
   const navigate = useNavigate()
   const pdfRef = useRef<HTMLInputElement>(null)
   const xlsxRef = useRef<HTMLInputElement>(null)
+  const csvRef = useRef<HTMLInputElement>(null)
   const [text, setText] = useState('')
   const [kind, setKind] = useState<Kind>('despesa')
   const [result, setResult] = useState<BulkImportResult | null>(null)
@@ -118,6 +119,31 @@ export function BulkImportPage() {
     }
   }
 
+  const readCsv = async (file: File | undefined) => {
+    if (!file) return
+    setBusy(true)
+    try {
+      const text = await file.text()
+      // Transform CSV with 'title' header into format parseBulkText understands
+      // Map 'title' column to 'description', keep 'date' and 'amount' as-is
+      let processed = text
+      if (/title,/i.test(text)) {
+        // Replace 'title' column header with 'description'
+        processed = text.replace(/^title,/i, 'description,')
+      }
+      setText(processed)
+      setPdfName(file.name)
+      preview(processed)
+      const lineCount = (processed.match(/\n/g) || '').length
+      notify(`${lineCount} linhas lidas do CSV. Revise antes de salvar.`)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Não foi possível ler o CSV.', true)
+    } finally {
+      setBusy(false)
+      if (csvRef.current) csvRef.current.value = ''
+    }
+  }
+
   const downloadTemplate = () => {
     void import('../lib/xlsx').then((m) => m.downloadTemplateXlsx())
   }
@@ -204,6 +230,7 @@ export function BulkImportPage() {
           <Button variant="ghost" onClick={() => { setText(EXAMPLE); preview(EXAMPLE) }}><Sparkles size={16} /> Ver exemplo</Button>
           <Button onClick={() => pdfRef.current?.click()} disabled={busy}><FileText size={16} /> Ler PDF da fatura</Button>
           <Button variant="ghost" onClick={downloadTemplate}><FileText size={16} /> Baixar modelo .xlsx</Button>
+          <Button variant="ghost" onClick={() => csvRef.current?.click()}><FileText size={16} /> Importar CSV</Button>
           <input
             ref={pdfRef}
             type="file"
@@ -217,6 +244,13 @@ export function BulkImportPage() {
             accept="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx"
             hidden
             onChange={(event) => void readXlsx(event.target.files?.[0])}
+          />
+          <input
+            ref={csvRef}
+            type="file"
+            accept=".csv"
+            hidden
+            onChange={(event) => void readCsv(event.target.files?.[0])}
           />
         </div>
       </div>
@@ -252,7 +286,7 @@ export function BulkImportPage() {
           </div>
           <div className="toolbar" style={{ marginTop: 14, marginBottom: 0 }}>
             <Button variant="primary" onClick={() => preview()} disabled={!text.trim()}><WandSparkles size={16} /> Organizar e pré-visualizar</Button>
-            {result && <Badge tone={result.rows.length ? 'success' : 'warning'}>{result.rows.length} válidas · {result.skipped} ignoradas</Badge>}
+            {result && <Badge tone={result.rows.length ? 'success' : 'warning'}>${result.rows.length} válidas · ${result.skipped} ignoradas</Badge>}
             <span className="inline-note">O processamento do PDF e .xlsx acontece no seu navegador; nada é enviado para serviços externos.</span>
           </div>
         </div>

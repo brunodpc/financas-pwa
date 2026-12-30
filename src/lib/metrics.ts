@@ -55,11 +55,11 @@ export function computeDashboard(data: DataSet, filters: DashboardFilters): Dash
   const categoryOf = (id: string) => data.categories.find((category) => category.id === id)
   const isIncome = (transaction: Transaction) => isIncomeCategoryFn(data, transaction.category_id)
   // Receita só conta quando a categoria é de receita E o status é "Recebido";
-  // despesa só conta quando não é de receita E o status é "Pago".
+  // despesa conta em qualquer status efetivo (Pago, Devendo, Pendente...) — só é ignorada se "Cancelado".
   const effective = (transaction: Transaction) => {
     const status = norm(statusName(transaction.status_id))
     if (isIncome(transaction)) return status === 'recebido'
-    return status === 'pago'
+    return status !== 'cancelado' && status !== 'cancelada'
   }
 
   const scoped = data.transactions.filter(

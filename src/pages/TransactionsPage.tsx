@@ -23,6 +23,7 @@ export function TransactionsPage() {
   const [year, setYear] = useState(filters.year)
   const [status, setStatus] = useState('')
   const [category, setCategory] = useState('')
+  const [card, setCard] = useState('')
   const [person, setPerson] = useState('')
   const [limit, setLimit] = useState(30)
   const [deleting, setDeleting] = useState<Transaction | null>(null)
@@ -38,17 +39,16 @@ export function TransactionsPage() {
     if (qPessoa && data.people.some((p) => p.id === qPessoa)) setPerson(qPessoa)
     if (qMes) setMonth(Number(qMes))
     if (qAno) setYear(Number(qAno))
-    // se vier cartao na URL, sincroniza com o filtro global
-    if (qCartao) {
-      // Note: não temos setFilters aqui; o componente já sincroniza com filters global via useEffect abaixo
-      // mas podemos forçar via navegação se necessário. Por ora, apenas mes/ano/pessoa.
-    }
-  }, [searchParams, data.people])
+    if (qCartao && data.cards.some((c) => c.id === qCartao)) setCard(qCartao)
+  }, [searchParams, data.people, data.cards])
 
+  // Sincroniza com os filtros globais, mas cede quando a URL já traz mês/ano explícitos
+  // (ex.: navegação vinda do dashboard clicando no nome da pessoa).
   useEffect(() => {
+    if (searchParams.get('mes') || searchParams.get('ano')) return
     setMonth(filters.month)
     setYear(filters.year)
-  }, [filters.month, filters.year])
+  }, [filters.month, filters.year, searchParams])
 
   const names = useMemo(
     () => ({
@@ -70,12 +70,13 @@ export function TransactionsPage() {
         if (year && transaction.year_payment !== year) return false
         if (status && transaction.status_id !== status) return false
         if (category && transaction.category_id !== category) return false
+        if (card && transaction.card_id !== card) return false
         if (person && transaction.person_id !== person) return false
         if (term && !transaction.description.toLocaleLowerCase('pt-BR').includes(term)) return false
         return true
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
-  }, [data.transactions, search, month, year, status, category, person])
+  }, [data.transactions, search, month, year, status, category, card, person])
 
   const visible = rows.slice(0, limit)
   const total = rows.reduce((sum, transaction) => sum + Math.abs(transaction.amount), 0)
@@ -105,16 +106,18 @@ export function TransactionsPage() {
       if (year && t.year_payment !== year) return false
       if (status && t.status_id !== status) return false
       if (category && t.category_id !== category) return false
+      if (card && t.card_id !== card) return false
       if (t.person_id && t.person_id !== '') return false // sem pessoa
       if (term && !t.description.toLocaleLowerCase('pt-BR').includes(term)) return false
       return true
     }).length
-  }, [data.transactions, search, month, year, status, category, person])
+  }, [data.transactions, search, month, year, status, category, card, person])
 
   const clearFilters = () => {
     setSearch('')
     setStatus('')
     setCategory('')
+    setCard('')
     setPerson('')
     setMonth(0)
     setYear(0)
@@ -244,6 +247,7 @@ export function TransactionsPage() {
         if (year && t.year_payment !== year) return false
         if (status && t.status_id !== status) return false
         if (category && t.category_id !== category) return false
+        if (card && t.card_id !== card) return false
         if (t.person_id && t.person_id !== '') return false
         if (term && !t.description.toLocaleLowerCase('pt-BR').includes(term)) return false
         return true
@@ -338,6 +342,14 @@ export function TransactionsPage() {
                 <option key={item} value={item}>{item}</option>
               ))}
             </select>
+            <select className="select" value={person} onChange={(event) => setPerson(event.target.value)} aria-label="Pessoa">
+              <option value="">Todas as pessoas</option>
+              {data.people.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+            <select className="select" value={card} onChange={(event) => setCard(event.target.value)} aria-label="Cartão">
+              <option value="">Todos os cartões</option>
+              {data.cards.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
             <select className="select" value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Status">
               <option value="">Todos os status</option>
               {data.statuses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -345,10 +357,6 @@ export function TransactionsPage() {
             <select className="select" value={category} onChange={(event) => setCategory(event.target.value)} aria-label="Categoria">
               <option value="">Todas as categorias</option>
               {data.categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-            <select className="select" value={person} onChange={(event) => setPerson(event.target.value)} aria-label="Pessoa">
-              <option value="">Todas as pessoas</option>
-              {data.people.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
             <Button variant="ghost" size="sm" onClick={clearFilters}>Limpar</Button>
           </div>

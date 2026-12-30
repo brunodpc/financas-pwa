@@ -6,23 +6,9 @@ import { Card, CardHead } from '../components/ui'
 import { DonutChart, MonthlyBars } from '../components/Charts'
 import { brl, monthName } from '../lib/format'
 
-function monthOptions(month: number, year: number) {
-  return Array.from({ length: 12 }, (_, index) => {
-    const offset = 11 - index
-    let targetMonth = month - offset
-    let targetYear = year
-    while (targetMonth <= 0) {
-      targetMonth += 12
-      targetYear -= 1
-    }
-    return { month: targetMonth, year: targetYear, label: `${monthName(targetMonth)}/${targetYear}` }
-  })
-}
-
 export function DashboardPage() {
   const { data, filters, setFilters, dashboard } = useData()
   const navigate = useNavigate()
-  const options = useMemo(() => monthOptions(filters.month, filters.year), [filters.month, filters.year])
 
   // Totais por pessoa para o mês/cartão selecionado (ignora filtro de pessoa para permitir clicar em qualquer uma)
   const personExpenseTotals = useMemo(() => {
@@ -52,6 +38,14 @@ export function DashboardPage() {
   }, [data.transactions, data.people, data.statuses, filters.month, filters.year, filters.cardId])
 
   const goToPerson = (personId: string) => {
+    // Sincroniza os filtros globais com o que está no dashboard antes de navegar,
+    // garantindo que Lançamentos abra já com mês/ano/cartão/pessoa aplicados.
+    setFilters({
+      month: filters.month,
+      year: filters.year,
+      cardId: filters.cardId,
+      personId: personId === 'sem-pessoa' ? '' : personId,
+    })
     const params = new URLSearchParams()
     if (personId !== 'sem-pessoa') params.set('pessoa', personId)
     params.set('mes', String(filters.month))
@@ -79,28 +73,33 @@ export function DashboardPage() {
           <select
             className="select"
             aria-label="Mês"
-            value={`${filters.month}/${filters.year}`}
-            onChange={(event) => {
-              const [month, year] = event.target.value.split('/').map(Number)
-              setFilters({ month, year })
-            }}
+            value={filters.month}
+            onChange={(event) => setFilters({ month: Number(event.target.value) })}
           >
-            {options.map((option) => (
-              <option key={`${option.year}-${option.month}`} value={`${option.month}/${option.year}`}>
-                {option.label}
-              </option>
+            {Array.from({ length: 12 }, (_, index) => index + 1).map((item) => (
+              <option key={item} value={item}>{monthName(item)}</option>
             ))}
           </select>
-          <select className="select" aria-label="Cartão" value={filters.cardId} onChange={(event) => setFilters({ cardId: event.target.value })}>
-            <option value="">Todos os cartões</option>
-            {data.cards.map((card) => (
-              <option key={card.id} value={card.id}>{card.name}</option>
+          <select
+            className="select"
+            aria-label="Ano"
+            value={filters.year}
+            onChange={(event) => setFilters({ year: Number(event.target.value) })}
+          >
+            {Array.from({ length: 5 }, (_, index) => 2026 + index).map((item) => (
+              <option key={item} value={item}>{item}</option>
             ))}
           </select>
           <select className="select" aria-label="Pessoa" value={filters.personId} onChange={(event) => setFilters({ personId: event.target.value })}>
             <option value="">Todas as pessoas</option>
             {data.people.map((person) => (
               <option key={person.id} value={person.id}>{person.name}</option>
+            ))}
+          </select>
+          <select className="select" aria-label="Cartão" value={filters.cardId} onChange={(event) => setFilters({ cardId: event.target.value })}>
+            <option value="">Todos os cartões</option>
+            {data.cards.map((card) => (
+              <option key={card.id} value={card.id}>{card.name}</option>
             ))}
           </select>
         </div>

@@ -11,6 +11,7 @@ import { SettingsPage } from './pages/SettingsPage'
 import { AuthPage } from './pages/AuthPage'
 
 const BulkImportPage = lazy(() => import('./pages/BulkImportPage').then((module) => ({ default: module.BulkImportPage })))
+const ParcelamentosPage = lazy(() => import('./pages/ParcelamentosPage').then((module) => ({ default: module.ParcelamentosPage })))
 
 export default function App() {
   return (
@@ -25,6 +26,7 @@ export default function App() {
               <Route path="lancamentos/novo" element={<TransactionFormPage />} />
               <Route path="lancamentos/:id/editar" element={<TransactionFormPage />} />
               <Route path="importar" element={<Suspense fallback={<div className="loading-screen"><div><div className="spinner" />Carregando importador...</div></div>}><BulkImportPage /></Suspense>} />
+              <Route path="parcelamentos" element={<Suspense fallback={<div className="loading-screen"><div><div className="spinner" />Carregando parcelamentos...</div></div>}><ParcelamentosPage /></Suspense>} />
               <Route path="catalogos" element={<CatalogsPage />} />
               <Route path="ajustes" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />

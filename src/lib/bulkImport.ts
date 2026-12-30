@@ -32,6 +32,25 @@ import type {
   Transaction,
 } from '../types'
 
+/**
+ * Calcula o mês/ano de pagamento (fatura) baseado na data da compra e no dia de fechamento do cartão.
+ * Se a compra for feita no dia do fechamento ou antes, cai na fatura do mês atual.
+ * Se for depois do fechamento, cai na fatura do mês seguinte.
+ */
+export function calculateBillingMonth(
+  purchaseDate: string, // ISO format YYYY-MM-DD
+  closingDay: number,
+): { month: number; year: number } {
+  const year = Number(purchaseDate.slice(0, 4))
+  const month = Number(purchaseDate.slice(5, 7))
+  const day = Number(purchaseDate.slice(8, 10))
+  if (!year || !month || !day) return { month, year }
+  if (day <= closingDay) return { month, year }
+  // Passou do fechamento -> fatura do mês seguinte
+  if (month === 12) return { month: 1, year: year + 1 }
+  return { month: month + 1, year }
+}
+
 export type BulkKind = 'despesa' | 'receita'
 type SourceKind = 'tabela' | 'json' | 'texto' | 'pdf' | 'xlsx'
 
@@ -860,13 +879,21 @@ function recordToTransaction(ctx: BulkContext, record: RawRecord): Transaction |
     ctx.pendingStatuses,
   )
 
+  // Mês/ano de pagamento: explícito no registro > opção de importação > fatura do cartão (dia de fechamento) > mês da compra.
+  const card = cardId ? allCds.find((c) => c.id === cardId) : undefined
+  const billing =
+    card && card.closing_day >= 1 && card.closing_day <= 31
+      ? calculateBillingMonth(date, card.closing_day)
+      : null
   const monthPayment =
     parseMonthPayment(record.monthPayment) ??
     (ctx.monthPayment && ctx.monthPayment >= 1 && ctx.monthPayment <= 12 ? ctx.monthPayment : null) ??
+    billing?.month ??
     Number(date.slice(5, 7))
   const yearPayment =
     parseYearPayment(record.yearPayment) ??
     (ctx.yearPayment && ctx.yearPayment >= 2000 ? ctx.yearPayment : null) ??
+    billing?.year ??
     Number(date.slice(0, 4))
 
   const timestamp = new Date().toISOString()

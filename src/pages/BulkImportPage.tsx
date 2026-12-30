@@ -32,6 +32,7 @@ export function BulkImportPage() {
   const [rows, setRows] = useState<EditableRow[]>([])
   const [busy, setBusy] = useState(false)
   const [pdfName, setPdfName] = useState<string | null>(null)
+  const [defaultCardId, setDefaultCardId] = useState('')
   const [statusModalRow, setStatusModalRow] = useState<EditableRow | null>(null)
 
   const total = useMemo(() => rows.reduce((sum, row) => sum + row.amount, 0), [rows])
@@ -48,7 +49,7 @@ export function BulkImportPage() {
   const activeStatuses = data.statuses
 
   const preview = (source = text) => {
-    const parsed = parseBulkText(source, data, { kind })
+    const parsed = parseBulkText(source, data, { kind, defaultCardId })
     setResult(parsed)
     // Normalize empty FK strings to empty string for UI selects (updateRow converts '' -> null on save)
     const normalized = parsed.rows.map((r) => ({
@@ -124,17 +125,12 @@ export function BulkImportPage() {
     setBusy(true)
     try {
       const text = await file.text()
-      // Transform CSV with 'title' header into format parseBulkText understands
-      // Map 'title' column to 'description', keep 'date' and 'amount' as-is
-      let processed = text
-      if (/title,/i.test(text)) {
-        // Replace 'title' column header with 'description'
-        processed = text.replace(/^title,/i, 'description,')
-      }
-      setText(processed)
+      // Normalize CSV headers so 'title' maps to 'description' (Nubank: date,title,amount)
+      const normalized = text.replace(/^date,title,amount/i, 'date,description,amount').replace(/^title,/i, 'description,')
+      setText(normalized)
       setPdfName(file.name)
-      preview(processed)
-      const lineCount = (processed.match(/\n/g) || '').length
+      preview(normalized)
+      const lineCount = (normalized.match(/\n/g) || '').length
       notify(`${lineCount} linhas lidas do CSV. Revise antes de salvar.`)
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Não foi possível ler o CSV.', true)
@@ -274,6 +270,17 @@ export function BulkImportPage() {
                 {result ? (result.source === 'json' ? 'JSON' : result.source === 'texto' ? 'Texto livre / PDF' : 'Tabela copiada') : '—'}
               </div>
             </Field>
+            <Field label="Cartão padrão (fatura)">
+              <select value={defaultCardId} onChange={(e) => { setDefaultCardId(e.target.value); if (text) preview(text) }}>
+                <option value="">Detectar por nome da planilha / CSV</option>
+                {data.cards.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} (fech. dia {c.closing_day})
+                  </option>
+                ))}
+              </select>
+              <span className="hint">Compras depois do dia de fechamento vão para a fatura do mês seguinte.</span>
+            </Field>
             <Field label="Cole o conteúdo" full hint="Campos reconhecidos: data, descrição, valor, categoria, subcategoria, forma de pagamento, cartão, conta, pessoa, status, parcela e observações.">
               <textarea
                 className="textarea"
@@ -286,7 +293,7 @@ export function BulkImportPage() {
           </div>
           <div className="toolbar" style={{ marginTop: 14, marginBottom: 0 }}>
             <Button variant="primary" onClick={() => preview()} disabled={!text.trim()}><WandSparkles size={16} /> Organizar e pré-visualizar</Button>
-            {result && <Badge tone={result.rows.length ? 'success' : 'warning'}>${result.rows.length} válidas · ${result.skipped} ignoradas</Badge>}
+            {result && <Badge tone={result.rows.length ? 'success' : 'warning'}>{result.rows.length} válidas · {result.skipped} ignoradas</Badge>}
             <span className="inline-note">O processamento do PDF e .xlsx acontece no seu navegador; nada é enviado para serviços externos.</span>
           </div>
         </div>

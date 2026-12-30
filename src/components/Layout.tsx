@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   BarChart3,
+  CreditCard,
   Database,
   ListOrdered,
   LogOut,
@@ -19,6 +20,7 @@ const links = [
   { to: '/', label: 'Início', icon: BarChart3, end: true },
   { to: '/lancamentos', label: 'Lançamentos', icon: ListOrdered, end: false },
   { to: '/importar', label: 'Importar em massa', icon: WandSparkles, end: false },
+  { to: '/parcelamentos', label: 'Parcelamentos', icon: CreditCard, end: false },
   { to: '/catalogos', label: 'Catálogos', icon: Database, end: false },
   { to: '/ajustes', label: 'Ajustes', icon: Settings, end: false },
 ]

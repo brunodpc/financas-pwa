@@ -23,6 +23,7 @@ export function TransactionsPage() {
   const [year, setYear] = useState(filters.year)
   const [status, setStatus] = useState('')
   const [category, setCategory] = useState('')
+  const [person, setPerson] = useState('')
   const [limit, setLimit] = useState(30)
   const [deleting, setDeleting] = useState<Transaction | null>(null)
   const [busy, setBusy] = useState(false)
@@ -52,19 +53,37 @@ export function TransactionsPage() {
         if (year && transaction.year_payment !== year) return false
         if (status && transaction.status_id !== status) return false
         if (category && transaction.category_id !== category) return false
+        if (person && transaction.person_id !== person) return false
         if (term && !transaction.description.toLocaleLowerCase('pt-BR').includes(term)) return false
         return true
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
-  }, [data.transactions, search, month, year, status, category])
+  }, [data.transactions, search, month, year, status, category, person])
 
   const visible = rows.slice(0, limit)
   const total = rows.reduce((sum, transaction) => sum + Math.abs(transaction.amount), 0)
+
+  const personSummary = useMemo(() => {
+    if (!person) return null
+    const personName = names.person.get(person) ?? ''
+    const byCard = new Map<string, number>()
+    const byMonth = new Map<string, number>()
+    for (const transaction of rows) {
+      if (transaction.amount >= 0) continue
+      const amount = Math.abs(transaction.amount)
+      const card = names.card.get(transaction.card_id) ?? (transaction.account_id ? names.account.get(transaction.account_id) ?? 'Conta' : 'Sem cartão')
+      byCard.set(card, (byCard.get(card) ?? 0) + amount)
+      const key = `${transaction.year_payment}-${String(transaction.month_payment).padStart(2, '0')}`
+      byMonth.set(key, (byMonth.get(key) ?? 0) + amount)
+    }
+    return { personName, total: rows.filter((t) => t.amount < 0).reduce((s, t) => s + Math.abs(t.amount), 0), byCard, byMonth }
+  }, [rows, person, names])
 
   const clearFilters = () => {
     setSearch('')
     setStatus('')
     setCategory('')
+    setPerson('')
     setMonth(0)
     setYear(0)
   }
@@ -97,7 +116,8 @@ export function TransactionsPage() {
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = `lancamentos-${year || 'todos'}-${String(month || 'todos').padStart(2, '0')}.csv`
+    const personSlug = person ? (names.person.get(person) ?? person).replace(/[^a-zA-Z0-9]/g, '') : 'todos'
+    anchor.download = `lancamentos-${personSlug}-${year || 'todos'}-${String(month || 'todos').padStart(2, '0')}.csv`
     anchor.click()
     URL.revokeObjectURL(url)
     notify(`${rows.length} lançamentos exportados.`)
@@ -132,6 +152,40 @@ export function TransactionsPage() {
         </div>
       </div>
 
+      {personSummary && (
+        <Card>
+          <CardHead title={`Resumo de ${personSummary.personName}`} hint="Totais filtrados por pessoa, mês, ano e cartão" />
+          <div className="card-body">
+            <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginBottom: 12 }}>
+              <div><strong>Total gasto:</strong> {brl(personSummary.total)}</div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div>
+                <div className="eyebrow" style={{ marginBottom: 6 }}>Por cartão</div>
+                {Array.from(personSummary.byCard.entries()).map(([card, amount]) => (
+                  <div key={card} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>{card}</span>
+                    <strong>{brl(amount)}</strong>
+                  </div>
+                ))}
+              </div>
+              <div>
+                <div className="eyebrow" style={{ marginBottom: 6 }}>Por competência</div>
+                {Array.from(personSummary.byMonth.entries()).sort().map(([key, amount]) => (
+                  <div key={key} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>{key}</span>
+                    <strong>{brl(amount)}</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <Button variant="ghost" onClick={exportCsv}><Download size={16} /> Exportar gastos de {personSummary.personName}</Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
       <Card>
         <CardHead title="Todos os lançamentos" hint="Use os filtros para encontrar um registro" />
         <div className="card-body">
@@ -161,6 +215,10 @@ export function TransactionsPage() {
             <select className="select" value={category} onChange={(event) => setCategory(event.target.value)} aria-label="Categoria">
               <option value="">Todas as categorias</option>
               {data.categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+            <select className="select" value={person} onChange={(event) => setPerson(event.target.value)} aria-label="Pessoa">
+              <option value="">Todas as pessoas</option>
+              {data.people.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
             <Button variant="ghost" size="sm" onClick={clearFilters}>Limpar</Button>
           </div>

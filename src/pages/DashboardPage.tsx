@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { ArrowDownLeft, ArrowUpRight, CreditCard, Home, PiggyBank, ReceiptText, ShoppingBag, Wallet } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { ArrowDownLeft, ArrowUpRight, CreditCard, Home, PiggyBank, ReceiptText, ShoppingBag, Users, Wallet } from 'lucide-react'
 import { useData } from '../context/DataContext'
 import { Card, CardHead } from '../components/ui'
 import { DonutChart, MonthlyBars } from '../components/Charts'
@@ -20,7 +21,44 @@ function monthOptions(month: number, year: number) {
 
 export function DashboardPage() {
   const { data, filters, setFilters, dashboard } = useData()
+  const navigate = useNavigate()
   const options = useMemo(() => monthOptions(filters.month, filters.year), [filters.month, filters.year])
+
+  // Totais por pessoa para o mês/cartão selecionado (ignora filtro de pessoa para permitir clicar em qualquer uma)
+  const personExpenseTotals = useMemo(() => {
+    const scoped = data.transactions.filter(
+      (t) =>
+        t.month_payment === filters.month &&
+        t.year_payment === filters.year &&
+        (!filters.cardId || t.card_id === filters.cardId) &&
+        t.amount < 0 &&
+        // status efetivo: despesa só conta se status "Pago"
+        (data.statuses.find((s) => s.id === t.status_id)?.name?.toLowerCase() === 'pago' ||
+          data.statuses.find((s) => s.id === t.status_id)?.name?.toLowerCase() === 'recebido')
+    )
+    const map = new Map<string, number>()
+    for (const t of scoped) {
+      const pid = t.person_id || 'sem-pessoa'
+      map.set(pid, (map.get(pid) ?? 0) + Math.abs(t.amount))
+    }
+    return Array.from(map.entries())
+      .map(([personId, value]) => {
+        const person = data.people.find((p) => p.id === personId)
+        const name = personId === 'sem-pessoa' ? 'Sem pessoa' : person?.name ?? personId
+        return { personId, name, value }
+      })
+      .filter((p) => p.value > 0)
+      .sort((a, b) => b.value - a.value)
+  }, [data.transactions, data.people, data.statuses, filters.month, filters.year, filters.cardId])
+
+  const goToPerson = (personId: string) => {
+    const params = new URLSearchParams()
+    if (personId !== 'sem-pessoa') params.set('pessoa', personId)
+    params.set('mes', String(filters.month))
+    params.set('ano', String(filters.year))
+    if (filters.cardId) params.set('cartao', filters.cardId)
+    navigate(`/lancamentos?${params.toString()}`)
+  }
 
   const kpis = [
     { label: 'Receitas', value: dashboard.income, icon: ArrowDownLeft, accent: 'var(--success)', foot: `${dashboard.count} lançamentos no período`, tone: 'positive' },
@@ -100,6 +138,32 @@ export function DashboardPage() {
       </div>
 
       <div className="grid three" style={{ marginBottom: 16 }}>
+        {personExpenseTotals.length > 0 && (
+          <Card>
+            <CardHead title="Gastos por pessoa" hint="Clique para ver todos os lançamentos da pessoa no mês" action={<Users size={17} color="var(--muted)" />} />
+            <div className="card-body">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {personExpenseTotals.map((person) => (
+                  <div
+                    key={person.personId}
+                    className="list-row"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => goToPerson(person.personId)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') goToPerson(person.personId) }}
+                  >
+                    <div className="list-main">
+                      <div className="list-title">{person.name}</div>
+                      <div className="list-sub">{monthName(filters.month)}/{filters.year}</div>
+                    </div>
+                    <span className="list-value">{brl(person.value)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Card>
+        )}
         <Card>
           <CardHead title="Cartões" hint="Faturas do mês e limite utilizado" action={<CreditCard size={17} color="var(--muted)" />} />
           <div className="card-body">
@@ -122,7 +186,15 @@ export function DashboardPage() {
           <CardHead title="A receber" hint="Lançamentos marcados como devendo" action={<ArrowUpRight size={17} color="var(--warning)" />} />
           <div className="card-body">
             {dashboard.owedByPeople.length ? dashboard.owedByPeople.map((person) => (
-              <div className="list-row" key={person.id}>
+              <div
+                key={person.id}
+                className="list-row"
+                style={{ cursor: 'pointer' }}
+                onClick={() => goToPerson(person.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') goToPerson(person.id) }}
+              >
                 <div className="list-main">
                   <div className="list-title">{person.name}</div>
                   <div className="list-sub">Pendente de acerto</div>
@@ -137,7 +209,15 @@ export function DashboardPage() {
           <CardHead title="Recebidos" hint="Valores já acertados por pessoa" action={<ReceiptText size={17} color="var(--success)" />} />
           <div className="card-body">
             {dashboard.settledByPeople.length ? dashboard.settledByPeople.slice(0, 6).map((person) => (
-              <div className="list-row" key={person.id}>
+              <div
+                key={person.id}
+                className="list-row"
+                style={{ cursor: 'pointer' }}
+                onClick={() => goToPerson(person.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') goToPerson(person.id) }}
+              >
                 <div className="list-main">
                   <div className="list-title">{person.name}</div>
                   <div className="list-sub">Acertado</div>

@@ -117,6 +117,7 @@ export interface BulkParseOptions {
   yearPayment?: number
   source?: SourceKind
   defaultCardId?: string
+  defaultPersonId?: string
   defaultAccountId?: string
 }
 
@@ -515,6 +516,7 @@ interface BulkContext {
   monthPayment?: number
   yearPayment?: number
   defaultCardId?: string
+  defaultPersonId?: string
   defaultAccountId?: string
   pendingStatuses: Map<string, Status>
   created: {
@@ -859,6 +861,8 @@ function recordToTransaction(ctx: BulkContext, record: RawRecord): Transaction |
   let personId = ''
   if (record.personId && allPeople(ctx).some((p) => p.id === record.personId)) {
     personId = record.personId
+  } else if (ctx.defaultPersonId && allPeople(ctx).some((p) => p.id === ctx.defaultPersonId)) {
+    personId = ctx.defaultPersonId
   } else {
     const rawPerson = str(record.person)
     if (rawPerson && !looksLikeCatalogCode(rawPerson)) {
@@ -1238,6 +1242,7 @@ export function buildBulkResultFromRecords(
     monthPayment: options.monthPayment,
     yearPayment: options.yearPayment,
     defaultCardId: options.defaultCardId,
+    defaultPersonId: options.defaultPersonId,
     defaultAccountId: options.defaultAccountId,
     pendingStatuses: new Map(),
     created: {

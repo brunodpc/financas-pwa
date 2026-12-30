@@ -33,6 +33,7 @@ export function BulkImportPage() {
   const [busy, setBusy] = useState(false)
   const [pdfName, setPdfName] = useState<string | null>(null)
   const [defaultCardId, setDefaultCardId] = useState('')
+  const [defaultPersonId, setDefaultPersonId] = useState('')
   const [statusModalRow, setStatusModalRow] = useState<EditableRow | null>(null)
 
   const total = useMemo(() => rows.reduce((sum, row) => sum + row.amount, 0), [rows])
@@ -49,7 +50,7 @@ export function BulkImportPage() {
   const activeStatuses = data.statuses
 
   const preview = (source = text) => {
-    const parsed = parseBulkText(source, data, { kind, defaultCardId })
+    const parsed = parseBulkText(source, data, { kind, defaultCardId, defaultPersonId })
     setResult(parsed)
     // Normalize empty FK strings to empty string for UI selects (updateRow converts '' -> null on save)
     const normalized = parsed.rows.map((r) => ({
@@ -72,7 +73,7 @@ export function BulkImportPage() {
     if (!file) return
     setBusy(true)
     try {
-      const parsed = await parsePdfFile(file, data, kind)
+      const parsed = await parsePdfFile(file, data, kind, { defaultCardId, defaultPersonId })
       setText(parsed.text)
       setPdfName(file.name)
       setResult(parsed.result)
@@ -280,6 +281,14 @@ export function BulkImportPage() {
                 ))}
               </select>
               <span className="hint">Compras depois do dia de fechamento vão para a fatura do mês seguinte.</span>
+            </Field>
+            <Field label="Pessoa padrão (fatura)" hint="Selecione o nome padrão para CSV sem pessoa">
+              <select value={defaultPersonId} onChange={(e) => { setDefaultPersonId(e.target.value); if (text) preview(text) }}>
+                <option value="">Nenhum</option>
+                {data.people.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
             </Field>
             <Field label="Cole o conteúdo" full hint="Campos reconhecidos: data, descrição, valor, categoria, subcategoria, forma de pagamento, cartão, conta, pessoa, status, parcela e observações.">
               <textarea

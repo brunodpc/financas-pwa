@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Download, Pencil, Plus, Trash2, WandSparkles } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Download, FileText, Pencil, Plus, Trash2, WandSparkles } from 'lucide-react'
 import { useData } from '../context/DataContext'
 import { Button, Card, CardHead, ConfirmDialog, EmptyState, IconButton } from '../components/ui'
 import { useToast } from '../components/Toast'
@@ -15,7 +15,7 @@ function statusTone(name: string) {
 }
 
 export function TransactionsPage() {
-  const { data, filters, remove } = useData()
+  const { data, filters, save, remove } = useData()
   const notify = useToast()
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
@@ -27,6 +27,23 @@ export function TransactionsPage() {
   const [limit, setLimit] = useState(30)
   const [deleting, setDeleting] = useState<Transaction | null>(null)
   const [busy, setBusy] = useState(false)
+
+  // Ler query params na primeira carga: ?pessoa=ID&mes=1&ano=2027&cartao=ID
+  useEffect(() => {
+    const [searchParams] = useSearchParams()
+    const qPessoa = searchParams.get('pessoa')
+    const qMes = searchParams.get('mes')
+    const qAno = searchParams.get('ano')
+    const qCartao = searchParams.get('cartao')
+    if (qPessoa && data.people.some((p) => p.id === qPessoa)) setPerson(qPessoa)
+    if (qMes) setMonth(Number(qMes))
+    if (qAno) setYear(Number(qAno))
+    // se vier cartao na URL, sincroniza com o filtro global
+    if (qCartao) {
+      // Note: não temos setFilters aqui; o componente já sincroniza com filters global via useEffect abaixo
+      // mas podemos forçar via navegação se necessário. Por ora, apenas mes/ano/pessoa.
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setMonth(filters.month)
@@ -79,6 +96,21 @@ export function TransactionsPage() {
     return { personName, total: rows.filter((t) => t.amount < 0).reduce((s, t) => s + Math.abs(t.amount), 0), byCard, byMonth }
   }, [rows, person, names])
 
+  // Conta lançamentos sem pessoa no filtro atual (exceto filtro de pessoa, para mostrar botão "Atribuir")
+  const rowsWithoutPerson = useMemo(() => {
+    if (!person) return 0
+    const term = search.trim().toLocaleLowerCase('pt-BR')
+    return data.transactions.filter((t) => {
+      if (month && t.month_payment !== month) return false
+      if (year && t.year_payment !== year) return false
+      if (status && t.status_id !== status) return false
+      if (category && t.category_id !== category) return false
+      if (t.person_id && t.person_id !== '') return false // sem pessoa
+      if (term && !t.description.toLocaleLowerCase('pt-BR').includes(term)) return false
+      return true
+    }).length
+  }, [data.transactions, search, month, year, status, category, person])
+
   const clearFilters = () => {
     setSearch('')
     setStatus('')
@@ -123,6 +155,71 @@ export function TransactionsPage() {
     notify(`${rows.length} lançamentos exportados.`)
   }
 
+  const exportPdf = () => {
+    const personName = person ? names.person.get(person) ?? person : 'Todas as pessoas'
+    const monthLabel = month ? monthName(month) : 'Todos'
+    const yearLabel = year || 'Todos'
+    const html = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8">
+        <title>Lançamentos - ${personName} - ${monthLabel}/${yearLabel}</title>
+        <style>
+          body { font-family: system-ui, sans-serif; margin: 24px; color: #111; }
+          h1 { margin: 0 0 4px; font-size: 22px; }
+          .meta { color: #666; margin-bottom: 16px; }
+          table { width: 100%; border-collapse: collapse; font-size: 12px; }
+          th, td { border: 1px solid #ddd; padding: 6px 8px; text-align: left; }
+          th { background: #f5f5f5; }
+          .num { text-align: right; }
+          .total-row td { font-weight: bold; background: #fafafa; }
+          @media print { body { margin: 0; } .no-print { display: none; } }
+        </style>
+      </head>
+      <body>
+        <h1>Lançamentos de ${personName}</h1>
+        <div class="meta">${monthLabel}/${yearLabel} · ${rows.length} lançamentos · Total: ${brl(rows.reduce((s, t) => s + Math.abs(t.amount), 0))}</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Data</th><th>Descrição</th><th>Categoria</th><th>Pagamento</th><th>Cartão/Conta</th><th>Pessoa</th><th>Status</th><th class="num">Valor</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((t) => `
+              <tr>
+                <td>${formatDate(t.date)}</td>
+                <td>${t.description}${t.total_installments ? ` (${t.installment}/${t.total_installments})` : ''}</td>
+                <td>${names.category.get(t.category_id) ?? '—'}</td>
+                <td>${names.payment.get(t.payment_method_id) ?? '—'}</td>
+                <td>${names.card.get(t.card_id) ?? names.account.get(t.account_id) ?? '—'}</td>
+                <td>${names.person.get(t.person_id) ?? '—'}</td>
+                <td>${names.status.get(t.status_id) ?? '—'}</td>
+                <td class="num">${brl(t.amount)}</td>
+              </tr>
+            `).join('')}
+            <tr class="total-row">
+              <td colspan="7" style="text-align:right">Total</td>
+              <td class="num">${brl(rows.reduce((s, t) => s + Math.abs(t.amount), 0))}</td>
+            </tr>
+          </tbody>
+        </table>
+        <script>
+          window.onload = () => window.print();
+        </script>
+      </body>
+      </html>
+    `
+    const win = window.open('', '_blank')
+    if (win) {
+      win.document.write(html)
+      win.document.close()
+    } else {
+      notify('Bloqueador de pop-ups impediu o PDF. Permita pop-ups para este site.', true)
+    }
+  }
+
   const confirmDelete = async () => {
     if (!deleting) return
     setBusy(true)
@@ -132,6 +229,32 @@ export function TransactionsPage() {
       setDeleting(null)
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Falha ao excluir.', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const assignPersonToFiltered = async () => {
+    if (!person || rowsWithoutPerson === 0) return
+    setBusy(true)
+    try {
+      const term = search.trim().toLocaleLowerCase('pt-BR')
+      const toUpdate = data.transactions.filter((t) => {
+        if (month && t.month_payment !== month) return false
+        if (year && t.year_payment !== year) return false
+        if (status && t.status_id !== status) return false
+        if (category && t.category_id !== category) return false
+        if (t.person_id && t.person_id !== '') return false
+        if (term && !t.description.toLocaleLowerCase('pt-BR').includes(term)) return false
+        return true
+      })
+      const now = new Date().toISOString()
+      for (const t of toUpdate) {
+        await save('transactions', { ...t, person_id: person, updated_at: now })
+      }
+      notify(`${toUpdate.length} lançamentos atribuídos a ${names.person.get(person)}.`)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Falha ao atribuir pessoa.', true)
     } finally {
       setBusy(false)
     }
@@ -147,6 +270,7 @@ export function TransactionsPage() {
         </div>
         <div className="page-actions">
           <Button variant="ghost" onClick={exportCsv} disabled={!rows.length}><Download size={16} /> Exportar CSV</Button>
+          <Button variant="ghost" onClick={exportPdf} disabled={!rows.length}><FileText size={16} /> Exportar PDF</Button>
           <Button variant="ghost" onClick={() => navigate('/importar')}><WandSparkles size={16} /> Importar em massa</Button>
           <Button variant="primary" onClick={() => navigate('/lancamentos/novo')}><Plus size={17} /> Novo lançamento</Button>
         </div>
@@ -179,8 +303,14 @@ export function TransactionsPage() {
                 ))}
               </div>
             </div>
-            <div style={{ marginTop: 12 }}>
-              <Button variant="ghost" onClick={exportCsv}><Download size={16} /> Exportar gastos de {personSummary.personName}</Button>
+            <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Button variant="ghost" onClick={exportCsv}><Download size={16} /> Exportar CSV de {personSummary.personName}</Button>
+              <Button variant="ghost" onClick={exportPdf}><FileText size={16} /> Exportar PDF de {personSummary.personName}</Button>
+              {rowsWithoutPerson > 0 && (
+                <Button variant="primary" onClick={assignPersonToFiltered} disabled={busy}>
+                  <FileText size={16} /> Atribuir {personSummary.personName} a {rowsWithoutPerson} lançamento(s) sem pessoa
+                </Button>
+              )}
             </div>
           </div>
         </Card>

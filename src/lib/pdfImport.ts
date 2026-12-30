@@ -9,6 +9,7 @@ import {
   parseDate,
   type BulkImportResult,
   type BulkKind,
+  type BulkParseOptions,
   type RawRecord,
 } from './bulkImport'
 
@@ -582,6 +583,7 @@ export function parsePdfPages(
   pages: PdfPageText[],
   data: DataSet,
   kind: BulkKind,
+  options: BulkParseOptions = {},
 ): { text: string; result: BulkImportResult } {
   const pageLines = pageLinesOf(pages)
   const text = allLinesText(pageLines)
@@ -610,7 +612,7 @@ export function parsePdfPages(
   }
 
   if (outcome && outcome.records.length > 0) {
-    const result = buildBulkResultFromRecords(outcome.records, data, { kind, source: 'pdf' }, { source: 'pdf', meta: outcome.meta })
+    const result = buildBulkResultFromRecords(outcome.records, data, { kind, source: 'pdf', defaultCardId: options.defaultCardId, defaultPersonId: options.defaultPersonId }, { source: 'pdf', meta: outcome.meta })
     result.meta = outcome.meta
     return { text, result }
   }
@@ -619,7 +621,7 @@ export function parsePdfPages(
   const tsvLines = pageLines
     .map((p) => p.lines.map((l) => l.cells.map((c) => c.text).join('\t')).join('\n'))
     .join('\n')
-  const fallback = parseBulkText(tsvLines, data, { kind, source: 'pdf' })
+  const fallback = parseBulkText(tsvLines, data, { kind, source: 'pdf', defaultCardId: options.defaultCardId, defaultPersonId: options.defaultPersonId })
   const warnings = [...(fallback.meta?.warnings ?? [])]
   if (!outcome || outcome.records.length === 0) {
     warnings.push('Não reconheci o padrão específico deste PDF; tentei uma leitura genérica. Revise os campos antes de confirmar.')
@@ -666,7 +668,8 @@ export async function parsePdfFile(
   file: File,
   data: DataSet,
   kind: BulkKind,
+  options: BulkParseOptions = {},
 ): Promise<{ text: string; result: BulkImportResult }> {
   const pages = await loadPdfPages(file)
-  return parsePdfPages(pages, data, kind)
+  return parsePdfPages(pages, data, kind, options)
 }

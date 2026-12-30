@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Cloud, Download, Database, ExternalLink, RotateCcw, Upload } from 'lucide-react'
+import { Cloud, Download, Database, ExternalLink, Layers, RotateCcw, Upload } from 'lucide-react'
 import { useData, TABLES } from '../context/DataContext'
 import { Badge, Button, Card, CardHead, ConfirmDialog } from '../components/ui'
 import { useToast } from '../components/Toast'
@@ -8,11 +8,13 @@ import { dateToInput } from '../lib/format'
 import type { DataSet } from '../types'
 
 export function SettingsPage() {
-  const { data, mode, user, resetDemo, importData } = useData()
+  const { data, mode, user, resetDemo, importData, reapplyCatalogTemplate } = useData()
   const notify = useToast()
   const fileRef = useRef<HTMLInputElement>(null)
   const [confirmReset, setConfirmReset] = useState(false)
+  const [confirmTemplate, setConfirmTemplate] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [templateBusy, setTemplateBusy] = useState(false)
   const [driveBusy, setDriveBusy] = useState(false)
   const [driveLink, setDriveLink] = useState<string | null>(null)
 
@@ -65,6 +67,19 @@ export function SettingsPage() {
       setConfirmReset(false)
     } finally {
       setBusy(false)
+    }
+  }
+
+  const reapplyTemplate = async () => {
+    setTemplateBusy(true)
+    try {
+      await reapplyCatalogTemplate()
+      notify('Catálogo padrão reaplicado sem duplicar itens existentes.')
+      setConfirmTemplate(false)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Falha ao reaplicar o catálogo padrão.', true)
+    } finally {
+      setTemplateBusy(false)
     }
   }
 
@@ -147,6 +162,25 @@ export function SettingsPage() {
         </div>
       </Card>
 
+      {mode === 'supabase' && (
+        <Card style={{ marginTop: 16 }}>
+          <CardHead title="Catálogo inicial" hint="Categorias, subcategorias e config do resumo aplicadas uma vez por conta" />
+          <div className="card-body">
+            <div className="row" style={{ gap: 10 }}>
+              <Layers size={18} color="var(--muted)" />
+              <strong>Catálogo padrão aplicado automaticamente no primeiro acesso</strong>
+            </div>
+            <p className="inline-note" style={{ margin: '10px 0 14px' }}>
+              Você pode excluir e criar categorias, subcategorias e regras do resumo normalmente em <strong>Catálogos</strong>.
+              Itens excluídos não reaparecem sozinhos no próximo login. Se quiser restaurar itens do padrão que apagou, use o botão abaixo.
+            </p>
+            <Button variant="ghost" onClick={() => setConfirmTemplate(true)} disabled={templateBusy}>
+              <RotateCcw size={16} /> {templateBusy ? 'Aplicando...' : 'Reaplicar catálogo padrão'}
+            </Button>
+          </div>
+        </Card>
+      )}
+
       {mode === 'demo' && (
         <Card style={{ marginTop: 16 }}>
           <CardHead title="Zona de testes" hint="Restaura a base fictícia original" />
@@ -157,6 +191,16 @@ export function SettingsPage() {
           </div>
         </Card>
       )}
+
+      <ConfirmDialog
+        open={confirmTemplate}
+        title="Reaplicar catálogo padrão?"
+        message="Categorias, subcategorias e config do resumo do padrão que você excluiu serão recriadas. Itens que já existem com o mesmo nome não são duplicados."
+        confirmLabel="Reaplicar"
+        onConfirm={() => void reapplyTemplate()}
+        onCancel={() => setConfirmTemplate(false)}
+        busy={templateBusy}
+      />
 
       <ConfirmDialog
         open={confirmReset}

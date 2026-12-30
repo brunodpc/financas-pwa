@@ -78,6 +78,22 @@ export async function upsertRow<K extends TableName>(table: K, row: Database[K])
   return saved ?? row
 }
 
+export interface CatalogTemplateApplyResult {
+  applied: boolean
+  version: number
+  applied_version: number
+  categories?: number
+  subcategories?: number
+  config?: number
+}
+
+export async function applyCatalogTemplate(force = false): Promise<CatalogTemplateApplyResult | null> {
+  if (!supabase) return null
+  const { data, error } = await supabase.rpc('apply_catalog_template', { p_force: force })
+  if (error) throw new Error(`Falha ao aplicar catálogo inicial: ${error.message}`)
+  return data as CatalogTemplateApplyResult
+}
+
 export async function deleteRow(table: TableName, id: string): Promise<void> {
   if (!supabase) {
     const dataset = ensureLocal()

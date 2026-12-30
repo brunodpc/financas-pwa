@@ -46,6 +46,7 @@ interface DataContextValue {
   reload: () => Promise<void>
   resetDemo: () => Promise<void>
   importData: (dataset: DataSet) => Promise<void>
+  reapplyCatalogTemplate: () => Promise<void>
   signIn: (email: string, password: string) => Promise<void>
   signInWithGoogle: () => Promise<void>
   signUp: (email: string, password: string) => Promise<void>
@@ -88,6 +89,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setLoading(true)
     setError(null)
     try {
+      if (supabase) {
+        try {
+          await repository.applyCatalogTemplate(false)
+        } catch (templateError) {
+          console.warn('Catálogo inicial não aplicado agora:', templateError)
+        }
+      }
       const next = await repository.loadAll()
       setData(next)
     } catch (loadError) {
@@ -103,14 +111,20 @@ export function DataProvider({ children }: { children: ReactNode }) {
       return
     }
     setAuthLoading(true)
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
+    let knownUserId: string | null | undefined
+    const syncSession = (session: Session | null) => {
+      const nextUserId = session?.user?.id ?? null
+      const changed = nextUserId !== knownUserId
+      knownUserId = nextUserId
       setUser(authUserFromSession(session))
       setAuthLoading(false)
+      if (nextUserId && changed) void reload()
+    }
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
+      syncSession(session)
     })
     void supabase.auth.getSession().then(({ data: sessionData }) => {
-      setUser(authUserFromSession(sessionData.session))
-      setAuthLoading(false)
-      if (sessionData.session) void reload()
+      syncSession(sessionData.session)
     })
     return () => subscription.subscription.unsubscribe()
   }, [reload])
@@ -183,6 +197,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
     await reload()
   }, [reload])
 
+  const reapplyCatalogTemplate = useCallback(async () => {
+    if (!supabase) return
+    await repository.applyCatalogTemplate(true)
+    await reload()
+  }, [reload])
+
   const signIn = useCallback(async (email: string, password: string) => {
     if (!supabase) return
     const { error: signInError } = await supabase.auth.signInWithPassword({ email, password })
@@ -233,12 +253,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
       reload,
       resetDemo,
       importData,
+      reapplyCatalogTemplate,
       signIn,
       signInWithGoogle,
       signUp,
       signOut,
     }),
-    [data, loading, authLoading, error, user, filters, setFilters, dashboard, save, saveMany, remove, reload, resetDemo, importData, signIn, signInWithGoogle, signUp, signOut],
+    [data, loading, authLoading, error, user, filters, setFilters, dashboard, save, saveMany, remove, reload, resetDemo, importData, reapplyCatalogTemplate, signIn, signInWithGoogle, signUp, signOut],
   )
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>

@@ -17,10 +17,7 @@ export function DashboardPage() {
         t.month_payment === filters.month &&
         t.year_payment === filters.year &&
         (!filters.cardId || t.card_id === filters.cardId) &&
-        t.amount < 0 &&
-        // status efetivo: despesa só conta se status "Pago"
-        (data.statuses.find((s) => s.id === t.status_id)?.name?.toLowerCase() === 'pago' ||
-          data.statuses.find((s) => s.id === t.status_id)?.name?.toLowerCase() === 'recebido')
+        t.amount < 0,
     )
     const map = new Map<string, number>()
     for (const t of scoped) {
@@ -35,7 +32,7 @@ export function DashboardPage() {
       })
       .filter((p) => p.value > 0)
       .sort((a, b) => b.value - a.value)
-  }, [data.transactions, data.people, data.statuses, filters.month, filters.year, filters.cardId])
+  }, [data.transactions, data.people, filters.month, filters.year, filters.cardId])
 
   const goToPerson = (personId: string) => {
     // Sincroniza os filtros globais com o que está no dashboard antes de navegar,

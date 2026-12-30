@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Download, FileText, Pencil, Plus, Trash2, WandSparkles } from 'lucide-react'
+import { Download, FileText, Pencil, Plus, Trash2, Users, WandSparkles } from 'lucide-react'
 import { useData } from '../context/DataContext'
 import { Button, Card, CardHead, ConfirmDialog, EmptyState, IconButton } from '../components/ui'
 import { useToast } from '../components/Toast'
@@ -97,8 +97,9 @@ export function TransactionsPage() {
     return { personName, total: rows.filter((t) => t.amount < 0).reduce((s, t) => s + Math.abs(t.amount), 0), byCard, byMonth }
   }, [rows, person, names])
 
-  // Conta lançamentos sem pessoa no filtro atual (exceto filtro de pessoa, para mostrar botão "Atribuir")
-  const rowsWithoutPerson = useMemo(() => {
+  // Lançamentos do filtro atual que podem ser reatribuídos à pessoa selecionada
+  // (sem pessoa OU com outra pessoa).
+  const reassignableCount = useMemo(() => {
     if (!person) return 0
     const term = search.trim().toLocaleLowerCase('pt-BR')
     return data.transactions.filter((t) => {
@@ -107,7 +108,7 @@ export function TransactionsPage() {
       if (status && t.status_id !== status) return false
       if (category && t.category_id !== category) return false
       if (card && t.card_id !== card) return false
-      if (t.person_id && t.person_id !== '') return false // sem pessoa
+      if (t.person_id === person) return false
       if (term && !t.description.toLocaleLowerCase('pt-BR').includes(term)) return false
       return true
     }).length
@@ -238,29 +239,43 @@ export function TransactionsPage() {
   }
 
   const assignPersonToFiltered = async () => {
-    if (!person || rowsWithoutPerson === 0) return
+    if (!person) return
+    const term = search.trim().toLocaleLowerCase('pt-BR')
+    const toUpdate = data.transactions.filter((t) => {
+      if (month && t.month_payment !== month) return false
+      if (year && t.year_payment !== year) return false
+      if (status && t.status_id !== status) return false
+      if (category && t.category_id !== category) return false
+      if (card && t.card_id !== card) return false
+      if (t.person_id === person) return false // já é desta pessoa
+      if (term && !t.description.toLocaleLowerCase('pt-BR').includes(term)) return false
+      return true
+    })
+    if (toUpdate.length === 0) return
+    const personName = names.person.get(person) ?? ''
+    const confirmed = window.confirm(
+      `Tornar ${personName} responsável por ${toUpdate.length} lançamento(s) do filtro atual?\n\nLançamentos já atribuídos a outras pessoas serão reatribuídos.`,
+    )
+    if (!confirmed) return
     setBusy(true)
     try {
-      const term = search.trim().toLocaleLowerCase('pt-BR')
-      const toUpdate = data.transactions.filter((t) => {
-        if (month && t.month_payment !== month) return false
-        if (year && t.year_payment !== year) return false
-        if (status && t.status_id !== status) return false
-        if (category && t.category_id !== category) return false
-        if (card && t.card_id !== card) return false
-        if (t.person_id && t.person_id !== '') return false
-        if (term && !t.description.toLocaleLowerCase('pt-BR').includes(term)) return false
-        return true
-      })
       const now = new Date().toISOString()
       for (const t of toUpdate) {
         await save('transactions', { ...t, person_id: person, updated_at: now })
       }
-      notify(`${toUpdate.length} lançamentos atribuídos a ${names.person.get(person)}.`)
+      notify(`${toUpdate.length} lançamentos atribuídos a ${personName}.`)
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Falha ao atribuir pessoa.', true)
     } finally {
       setBusy(false)
+    }
+  }
+
+  const changePerson = async (transaction: Transaction, personId: string) => {
+    try {
+      await save('transactions', { ...transaction, person_id: personId, updated_at: new Date().toISOString() })
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Falha ao atualizar pessoa.', true)
     }
   }
 
@@ -310,9 +325,9 @@ export function TransactionsPage() {
             <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <Button variant="ghost" onClick={exportCsv}><Download size={16} /> Exportar CSV de {personSummary.personName}</Button>
               <Button variant="ghost" onClick={exportPdf}><FileText size={16} /> Exportar PDF de {personSummary.personName}</Button>
-              {rowsWithoutPerson > 0 && (
+              {reassignableCount > 0 && (
                 <Button variant="primary" onClick={assignPersonToFiltered} disabled={busy}>
-                  <FileText size={16} /> Atribuir {personSummary.personName} a {rowsWithoutPerson} lançamento(s) sem pessoa
+                  <Users size={16} /> Tornar {personSummary.personName} responsável por {reassignableCount} lançamento(s)
                 </Button>
               )}
             </div>
@@ -398,7 +413,18 @@ export function TransactionsPage() {
                         <td>{names.category.get(transaction.category_id) ?? '—'}</td>
                         <td>{names.payment.get(transaction.payment_method_id) ?? '—'}</td>
                         <td>{names.card.get(transaction.card_id) ?? names.account.get(transaction.account_id) ?? '—'}</td>
-                        <td>{names.person.get(transaction.person_id) ?? '—'}</td>
+                        <td>
+                          <select
+                            className="select"
+                            style={{ minWidth: 110, maxWidth: 150 }}
+                            value={transaction.person_id ?? ''}
+                            onChange={(event) => changePerson(transaction, event.target.value)}
+                            aria-label={`Pessoa de ${transaction.description}`}
+                          >
+                            <option value="">Sem pessoa</option>
+                            {data.people.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                          </select>
+                        </td>
                         <td><span className={`badge ${statusTone(statusName)}`}>{statusName}</span></td>
                         <td className="num">{brl(transaction.amount)}</td>
                         <td>

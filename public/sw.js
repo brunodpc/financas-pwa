@@ -1,4 +1,4 @@
-const CACHE = 'financas-v2'
+const CACHE = 'financas-v3'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg']
 
 self.addEventListener('install', (event) => {
@@ -21,8 +21,11 @@ self.addEventListener('fetch', (event) => {
 
   // Network first: updates (including router changes) reach users on the next visit.
   // The cached shell is used only when offline or when the network fails.
+  // Página HTML (navegação) sempre revalidada, ignorando cache HTTP de até 10 min do GitHub Pages.
+  const isNavigation = event.request.mode === 'navigate'
+
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, isNavigation ? { cache: 'no-cache' } : undefined)
       .then((response) => {
         const isSameOrigin = new URL(event.request.url).origin === self.location.origin
         if (response.ok && isSameOrigin) {

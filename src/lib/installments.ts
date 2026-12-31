@@ -206,6 +206,8 @@ export function buildInstallmentSchedule(input: BuildScheduleInput): { rows: Tra
     : existingMatch?.series_id ?? input.makeId('SER')
 
   const dayRaw = Number(input.base.date.slice(8, 10)) || 1
+  const baseYear = Number(input.base.date.slice(0, 4)) || input.base.year_payment
+  const baseMonthZero = (Number(input.base.date.slice(5, 7)) || input.base.month_payment) - 1
   const futureStatusId = input.futureStatusId || input.base.status_id
   let skipped = 0
   const planned: Transaction[] = []
@@ -215,16 +217,22 @@ export function buildInstallmentSchedule(input: BuildScheduleInput): { rows: Tra
       skipped++
       continue
     }
+    const offset = n - start
     const billing = attached
-      ? seriesBillingForInstallment(attached, n) ?? addMonths(input.base.year_payment, input.base.month_payment, n - start)
-      : addMonths(input.base.year_payment, input.base.month_payment, n - start)
-    const day = Math.min(dayRaw, daysInMonth(billing.year, billing.month))
+      ? seriesBillingForInstallment(attached, n) ?? addMonths(input.base.year_payment, input.base.month_payment, offset)
+      : addMonths(input.base.year_payment, input.base.month_payment, offset)
+    // a data avança a partir da compra; meses curtos usam o último dia
+    const first = baseMonthZero + offset
+    const dateYear = baseYear + Math.floor(first / 12)
+    const dateMonth = (((first % 12) + 12) % 12) + 1
+    const lastDay = daysInMonth(dateYear, dateMonth)
+    const day = Math.min(dayRaw, lastDay)
     planned.push({
       ...input.base,
       id: input.makeId('TXN'),
       description: useSuffix ? `${cleanDesc} (${n}/${total})` : cleanDesc,
       amount,
-      date: `${billing.year}-${String(billing.month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+      date: `${dateYear}-${String(dateMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
       month_payment: billing.month,
       year_payment: billing.year,
       installment: n,

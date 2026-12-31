@@ -4,7 +4,7 @@ import { ArrowLeft, Save, Sparkles } from 'lucide-react'
 import { useData } from '../context/DataContext'
 import { Badge, Button, Card, CardHead, EmptyState, Field } from '../components/ui'
 import { useToast } from '../components/Toast'
-import { brl, dateToInput, monthName, newId, numberInput, parseNumber } from '../lib/format'
+import { brl, dateToInput, formatDate, monthName, newId, numberInput, parseNumber } from '../lib/format'
 import { calculateBillingMonth } from '../lib/bulkImport'
 import {
   buildInstallmentSchedule,
@@ -650,14 +650,14 @@ export function TransactionFormPage() {
                     </>
                   ) : schedulePreview.rows.length === 1 && firstPlanned ? (
                     <>
-                      Será criada <strong>1 parcela: {firstPlanned.installment}/{totalInstallments}</strong> na fatura{' '}
+                      Será criada <strong>1 parcela: {firstPlanned.installment}/{totalInstallments}</strong> (data {formatDate(firstPlanned.date)}) na fatura{' '}
                       {formatFatura(firstPlanned.month_payment, firstPlanned.year_payment)} ({monthName(firstPlanned.month_payment)}), no valor de{' '}
                       {brl(firstPlanned.amount)}, com status "{statusLabel(firstPlanned.status_id)}".
                     </>
                   ) : firstPlanned && lastPlanned ? (
                     <>
-                      Serão criadas <strong>{schedulePreview.rows.length} parcelas</strong>: da {firstPlanned.installment}/{totalInstallments} (fatura{' '}
-                      {formatFatura(firstPlanned.month_payment, firstPlanned.year_payment)}) até a {lastPlanned.installment}/{totalInstallments} (fatura{' '}
+                      Serão criadas <strong>{schedulePreview.rows.length} parcelas</strong>: da {firstPlanned.installment}/{totalInstallments} (data {formatDate(firstPlanned.date)}, fatura{' '}
+                      {formatFatura(firstPlanned.month_payment, firstPlanned.year_payment)}) até a {lastPlanned.installment}/{totalInstallments} (data {formatDate(lastPlanned.date)}, fatura{' '}
                       {formatFatura(lastPlanned.month_payment, lastPlanned.year_payment)}), com valor de {brl(firstPlanned.amount)} cada.
                       Compra total em {totalInstallments}x: {brl(firstPlanned.total_amount ?? firstPlanned.amount * totalInstallments)}. A primeira fica com status "
                       {statusLabel(firstPlanned.status_id)}" e as demais com status "{statusLabel(futureStatusId)}".

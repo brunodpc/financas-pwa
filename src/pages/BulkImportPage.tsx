@@ -1,3 +1,4 @@
+import { mergeInstallments } from '../lib/installments'
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, FileText, Sparkles, Trash2, WandSparkles, MoreHorizontal, AlertTriangle } from 'lucide-react'
@@ -230,8 +231,9 @@ export function BulkImportPage() {
         delete clean._statusOpen
         return clean as unknown as Transaction
       })
-      await saveMany('transactions', cleanRows)
-      notify(`${rows.length} lançamentos importados com sucesso.`)
+      const merged = mergeInstallments(cleanRows, data.transactions)
+      if (merged.rows.length) await saveMany('transactions', merged.rows)
+      notify(`${merged.rows.length} lançamentos importados. ${merged.skipped} parcelas repetidas ignoradas.`)
       setText('')
       setRows([])
       setResult(null)

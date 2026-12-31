@@ -1,36 +1,98 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Save, Sparkles } from 'lucide-react'
 import { useData } from '../context/DataContext'
 import { Badge, Button, Card, CardHead, EmptyState, Field } from '../components/ui'
 import { useToast } from '../components/Toast'
-import { brl, dateToInput, newId, numberInput, parseNumber } from '../lib/format'
+import { brl, dateToInput, monthName, newId, numberInput, parseNumber } from '../lib/format'
 import { calculateBillingMonth } from '../lib/bulkImport'
 import type { Transaction } from '../types'
+
+type AppData = ReturnType<typeof useData>['data']
+type Kind = 'despesa' | 'receita'
 
 const normalize = (value: string) =>
   value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR')
 
-function makeInitial(existing: Transaction | undefined): Transaction {
+const findValid = (items: Array<{ id: string }>, id?: string | null) =>
+  id && items.some((item) => item.id === id) ? id : ''
+
+/** IDs padrão que realmente existem nos catálogos do usuário (evita PAY001/CAT001 inexistentes no Supabase). */
+function defaultIds(data: AppData, kind: Kind) {
+  const activeCats = data.categories.filter((c) => c.active)
+  return {
+    payment_method_id:
+      findValid(data.payment_methods, 'PAY001') ||
+      data.payment_methods.find((p) => /^pix$/i.test(p.name))?.id ||
+      data.payment_methods[0]?.id ||
+      '',
+    category_id:
+      kind === 'receita'
+        ? findValid(activeCats, 'CAT011') ||
+          activeCats.find((c) => /receita|sal[aá]rio|renda/i.test(c.name))?.id ||
+          activeCats[0]?.id ||
+          ''
+        : findValid(activeCats, 'CAT001') || activeCats[0]?.id || '',
+    account_id: findValid(data.accounts, 'ACC002') || data.accounts[0]?.id || '',
+    person_id: findValid(data.people, 'PES001') || data.people[0]?.id || '',
+    status_id:
+      kind === 'receita'
+        ? findValid(data.statuses, 'ST003') ||
+          data.statuses.find((s) => /^recebido$/i.test(s.name))?.id ||
+          data.statuses[0]?.id ||
+          ''
+        : findValid(data.statuses, 'ST001') ||
+          data.statuses.find((s) => /^pago$/i.test(s.name))?.id ||
+          data.statuses[0]?.id ||
+          '',
+  }
+}
+
+/** Mês/ano de pagamento pela regra de fechamento do cartão; sem cartão, mês/ano da data. */
+function billingFromCard(data: AppData, date: string, cardId: string) {
+  const card = data.cards.find((item) => item.id === cardId)
+  const billing = card?.closing_day
+    ? calculateBillingMonth(date, card.closing_day)
+    : { month: Number(date.slice(5, 7)), year: Number(date.slice(0, 4)) }
+  return billing.month && billing.year
+    ? { month_payment: billing.month, year_payment: billing.year }
+    : {}
+}
+
+function makeInitial(existing: Transaction | undefined, data: AppData, kind: Kind): Transaction {
   const today = dateToInput(new Date())
   const datePart = existing?.date ?? today
+  const defaults = defaultIds(data, kind)
+  const initialBilling = existing
+    ? { month_payment: existing.month_payment, year_payment: existing.year_payment }
+    : billingFromCard(data, datePart, '')
   return {
     id: existing?.id ?? newId('TXN'),
     date: datePart,
     description: existing?.description ?? '',
     amount: existing?.amount ?? 0,
-    payment_method_id: existing?.payment_method_id ?? 'PAY001',
-    category_id: existing?.category_id ?? 'CAT001',
+    payment_method_id: existing
+      ? findValid(data.payment_methods, existing.payment_method_id)
+      : defaults.payment_method_id,
+    category_id: existing
+      ? findValid(data.categories, existing.category_id)
+      : defaults.category_id,
     subcategory_id: existing?.subcategory_id ?? '',
     card_id: existing?.card_id ?? '',
-    account_id: existing?.account_id ?? 'ACC002',
-    person_id: existing?.person_id ?? 'PES001',
-    status_id: existing?.status_id ?? 'ST001',
+    account_id: existing
+      ? findValid(data.accounts, existing.account_id)
+      : defaults.account_id,
+    person_id: existing
+      ? findValid(data.people, existing.person_id)
+      : defaults.person_id,
+    status_id: existing
+      ? findValid(data.statuses, existing.status_id)
+      : defaults.status_id,
     installment: existing?.installment ?? null,
     total_installments: existing?.total_installments ?? null,
     total_amount: existing?.total_amount ?? null,
-    month_payment: existing?.month_payment ?? Number(datePart.slice(5, 7)),
-    year_payment: existing?.year_payment ?? Number(datePart.slice(0, 4)),
+    month_payment: initialBilling.month_payment ?? Number(datePart.slice(5, 7)),
+    year_payment: initialBilling.year_payment ?? Number(datePart.slice(0, 4)),
     tag_id: existing?.tag_id ?? '',
     notes: existing?.notes ?? '',
     series_id: existing?.series_id ?? null,
@@ -45,11 +107,13 @@ export function TransactionFormPage() {
   const notify = useToast()
   const { data, save, saveMany } = useData()
   const existing = id ? data.transactions.find((transaction) => transaction.id === id) : undefined
-  const [form, setForm] = useState<Transaction>(() => makeInitial(existing))
-  const [amountText, setAmountText] = useState(() => numberInput(existing?.amount ?? 0))
-  const [kind, setKind] = useState<'despesa' | 'receita'>(
-    existing?.category_id === 'CAT011' ? 'receita' : 'despesa',
+  const [kind, setKind] = useState<Kind>(() =>
+    existing && (existing.category_id === 'CAT011' || data.categories.find((c) => c.id === existing.category_id)?.name === 'Receitas')
+      ? 'receita'
+      : 'despesa',
   )
+  const [form, setForm] = useState<Transaction>(() => makeInitial(existing, data, kind))
+  const [amountText, setAmountText] = useState(() => numberInput(existing?.amount ?? 0))
   const [busy, setBusy] = useState(false)
   const categoryTouched = useRef(Boolean(existing))
 
@@ -59,9 +123,43 @@ export function TransactionFormPage() {
   )
 
   const paymentName = data.payment_methods.find((item) => item.id === form.payment_method_id)?.name ?? ''
-  const usesCard = /cart[aã]o|cr[eé]dito/i.test(paymentName)
+  const usesCard = /cart[aã]o|cr[eé]dito/i.test(paymentName) || Boolean(form.card_id)
+  const selectedCard = data.cards.find((item) => item.id === form.card_id)
   const totalInstallments = Number(form.total_installments ?? 1)
   const computedTotal = form.amount * (totalInstallments > 1 ? totalInstallments : 1)
+
+  // Enquanto os catálogos carregam de forma assíncrona, completa defaults inválidos sem sobrescrever escolhas válidas.
+  useEffect(() => {
+    if (existing) return
+    const defaults = defaultIds(data, kind)
+    setForm((current) => {
+      const next = { ...current }
+      if (!data.payment_methods.some((p) => p.id === current.payment_method_id)) {
+        next.payment_method_id = defaults.payment_method_id
+      }
+      if (!data.categories.some((c) => c.id === current.category_id && c.active)) {
+        next.category_id = defaults.category_id
+      }
+      if (
+        current.subcategory_id &&
+        !data.subcategories.some((s) => s.id === current.subcategory_id && s.category_id === next.category_id)
+      ) {
+        next.subcategory_id = ''
+      }
+      if (!data.accounts.some((a) => a.id === current.account_id)) next.account_id = defaults.account_id
+      if (!data.people.some((p) => p.id === current.person_id)) next.person_id = defaults.person_id
+      if (!data.statuses.some((s) => s.id === current.status_id)) next.status_id = defaults.status_id
+      if (next.card_id) {
+        const card = data.cards.find((c) => c.id === next.card_id)
+        if (card?.closing_day) {
+          const billing = calculateBillingMonth(current.date, card.closing_day)
+          next.month_payment = billing.month
+          next.year_payment = billing.year
+        }
+      }
+      return next
+    })
+  }, [data, kind, existing])
 
   const findTag = (description: string) => {
     const normalized = normalize(description)
@@ -91,13 +189,14 @@ export function TransactionFormPage() {
 
   const patch = (values: Partial<Transaction>) => setForm((current) => ({ ...current, ...values }))
 
-  const changeKind = (next: 'despesa' | 'receita') => {
+  const changeKind = (next: Kind) => {
     setKind(next)
     categoryTouched.current = true
+    const defaults = defaultIds(data, next)
     patch({
-      category_id: next === 'receita' ? 'CAT011' : 'CAT001',
+      category_id: defaults.category_id,
       subcategory_id: '',
-      status_id: next === 'receita' ? 'ST003' : 'ST001',
+      status_id: defaults.status_id,
     })
   }
 
@@ -115,15 +214,7 @@ export function TransactionFormPage() {
   }
 
   // Mês/ano de pagamento conforme o fechamento do cartão; sem cartão, o mês da compra.
-  const billingFor = (date: string, cardId: string) => {
-    const card = data.cards.find((item) => item.id === cardId)
-    const billing = card?.closing_day
-      ? calculateBillingMonth(date, card.closing_day)
-      : { month: Number(date.slice(5, 7)), year: Number(date.slice(0, 4)) }
-    return billing.month && billing.year
-      ? { month_payment: billing.month, year_payment: billing.year }
-      : {}
-  }
+  const billingFor = (date: string, cardId: string) => billingFromCard(data, date, cardId)
 
   const changeDate = (value: string) => {
     patch({ date: value, ...billingFor(value, form.card_id) })
@@ -313,15 +404,37 @@ export function TransactionFormPage() {
                 {data.statuses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </Field>
-            <Field label="Mês de pagamento" hint="Define em qual fatura/resumo o lançamento aparece.">
-              <select className="select" value={form.month_payment} onChange={(event) => patch({ month_payment: Number(event.target.value) })}>
-                {Array.from({ length: 12 }, (_, index) => (
-                  <option key={index + 1} value={index + 1}>{index + 1}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Ano de pagamento">
-              <input className="input" type="number" value={form.year_payment} onChange={(event) => patch({ year_payment: Number(event.target.value) })} />
+            <Field
+              label="Fatura (mês/ano de pagamento)"
+              hint={
+                selectedCard?.closing_day
+                  ? `Automático: ${selectedCard.name} fecha dia ${selectedCard.closing_day}. Compras antes do fechamento caem no mês da compra; no dia ou depois, no mês seguinte.`
+                  : 'Automático: escolha a forma de pagamento Crédito e o cartão para calcular pelo dia de fechamento. Sem cartão, usa o mês/ano da data.'
+              }
+              full
+            >
+              <div
+                className="input"
+                data-testid="billing-display"
+                aria-live="polite"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  background: 'var(--surface-2)',
+                  fontWeight: 700,
+                  cursor: 'default',
+                }}
+              >
+                <span>
+                  {String(form.month_payment).padStart(2, '0')}/{form.year_payment}
+                  {' · '}
+                  {monthName(form.month_payment)} de {form.year_payment}
+                </span>
+                <Badge tone="primary">Automático pelo fechamento</Badge>
+              </div>
             </Field>
             <Field label="Parcelas" hint="Deixe 1 para lançamento único.">
               <select
@@ -350,7 +463,7 @@ export function TransactionFormPage() {
               <div className="card-body" style={{ padding: 16 }}>
                 <strong style={{ fontSize: 13 }}>Parcelamento</strong>
                 <p className="inline-note" style={{ margin: '6px 0 0' }}>
-                  {totalInstallments} lançamentos serão criados, um por mês, com valor de {brl(form.amount)} cada.
+                  {totalInstallments} lançamentos serão criados, um por mês a partir de {String(form.month_payment).padStart(2, '0')}/{form.year_payment}, com valor de {brl(form.amount)} cada.
                   Total: {brl(computedTotal)}. Os demais ficam com status "Devendo".
                 </p>
               </div>

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BarChart3,
   CreditCard,
   Database,
   ListOrdered,
   LogOut,
+  Menu,
   Moon,
   Plus,
   Settings,
@@ -14,7 +15,7 @@ import {
   WandSparkles,
 } from 'lucide-react'
 import { useData } from '../context/DataContext'
-import { Badge } from './ui'
+import { Badge, Modal } from './ui'
 
 const links = [
   { to: '/', label: 'Início', icon: BarChart3, end: true },
@@ -44,6 +45,12 @@ export function Layout() {
   const { mode, user, loading, authLoading, signOut } = useData()
   const { theme, toggle } = useTheme()
   const navigate = useNavigate()
+  const location = useLocation()
+  const [moreOpen, setMoreOpen] = useState(false)
+
+  useEffect(() => {
+    setMoreOpen(false)
+  }, [location.pathname])
 
   if (authLoading) {
     return (
@@ -136,13 +143,34 @@ export function Layout() {
         <button className="fab" aria-label="Novo lançamento" onClick={() => navigate('/lancamentos/novo')}>
           <Plus size={24} />
         </button>
-        <NavLink to="/catalogos" className={({ isActive }) => (isActive ? 'active' : '')}>
-          <Database size={20} /> Catálogos
+        <NavLink to="/parcelamentos" className={({ isActive }) => (isActive ? 'active' : '')}>
+          <CreditCard size={20} /> Parcelamentos
         </NavLink>
-        <NavLink to="/ajustes" className={({ isActive }) => (isActive ? 'active' : '')}>
-          <Settings size={20} /> Ajustes
-        </NavLink>
+        <button
+          className={['importar', 'catalogos', 'ajustes'].some((segment) => location.pathname.includes(segment)) ? 'active' : ''}
+          aria-label="Mais opções"
+          onClick={() => setMoreOpen(true)}
+        >
+          <Menu size={20} /> Mais
+        </button>
       </nav>
+
+      <Modal open={moreOpen} onClose={() => setMoreOpen(false)} title="Menu">
+        <div style={{ display: 'grid', gap: 10 }}>
+          <NavLink to="/importar" className="more-link" onClick={() => setMoreOpen(false)}>
+            <WandSparkles size={20} /> <span><strong>Importar em massa</strong><small>CSV, PDF e Excel</small></span>
+          </NavLink>
+          <NavLink to="/catalogos" className="more-link" onClick={() => setMoreOpen(false)}>
+            <Database size={20} /> <span><strong>Catálogos</strong><small>Categorias, cartões, contas e pessoas</small></span>
+          </NavLink>
+          <NavLink to="/ajustes" className="more-link" onClick={() => setMoreOpen(false)}>
+            <Settings size={20} /> <span><strong>Ajustes</strong><small>Tema, backup e restauração</small></span>
+          </NavLink>
+          <NavLink to="/parcelamentos" className="more-link" onClick={() => setMoreOpen(false)}>
+            <CreditCard size={20} /> <span><strong>Parcelamentos</strong><small>Compras parceladas por cartão</small></span>
+          </NavLink>
+        </div>
+      </Modal>
     </div>
   )
 }

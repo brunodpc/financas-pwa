@@ -612,7 +612,7 @@ export function parsePdfPages(
   }
 
   if (outcome && outcome.records.length > 0) {
-    const result = buildBulkResultFromRecords(outcome.records, data, { kind, source: 'pdf', defaultCardId: options.defaultCardId, defaultPersonId: options.defaultPersonId }, { source: 'pdf', meta: outcome.meta })
+    const result = buildBulkResultFromRecords(outcome.records, data, { kind, source: 'pdf', defaultCardId: options.defaultCardId, defaultPersonId: options.defaultPersonId, recalculateBillingMonth: options.recalculateBillingMonth }, { source: 'pdf', meta: outcome.meta })
     result.meta = outcome.meta
     return { text, result }
   }
@@ -621,7 +621,7 @@ export function parsePdfPages(
   const tsvLines = pageLines
     .map((p) => p.lines.map((l) => l.cells.map((c) => c.text).join('\t')).join('\n'))
     .join('\n')
-  const fallback = parseBulkText(tsvLines, data, { kind, source: 'pdf', defaultCardId: options.defaultCardId, defaultPersonId: options.defaultPersonId })
+  const fallback = parseBulkText(tsvLines, data, { kind, source: 'pdf', defaultCardId: options.defaultCardId, defaultPersonId: options.defaultPersonId, recalculateBillingMonth: options.recalculateBillingMonth })
   const warnings = [...(fallback.meta?.warnings ?? [])]
   if (!outcome || outcome.records.length === 0) {
     warnings.push('Não reconheci o padrão específico deste PDF; tentei uma leitura genérica. Revise os campos antes de confirmar.')

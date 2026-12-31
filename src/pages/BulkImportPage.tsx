@@ -1,4 +1,3 @@
-import { calculateBillingMonth } from '../lib/bulkImport'
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, FileText, Sparkles, Trash2, WandSparkles, MoreHorizontal, AlertTriangle } from 'lucide-react'
@@ -6,7 +5,7 @@ import { useData } from '../context/DataContext'
 import { Badge, Button, Card, CardHead, EmptyState, Field, IconButton, Modal } from '../components/ui'
 import { useToast } from '../components/Toast'
 import { brl, numberInput, parseNumber } from '../lib/format'
-import { parseBulkText, type BulkImportResult } from '../lib/bulkImport'
+import { parseBulkText, calculateBillingMonth, type BulkImportResult } from '../lib/bulkImport'
 import { parsePdfFile } from '../lib/pdfImport'
 import { parseXlsxFile } from '../lib/xlsx'
 import type { Database, TableName, Transaction } from '../types'
@@ -35,9 +34,23 @@ export function BulkImportPage() {
   const [pdfName, setPdfName] = useState<string | null>(null)
   const [defaultCardId, setDefaultCardId] = useState('')
   const [defaultPersonId, setDefaultPersonId] = useState('')
+  const [recalculateBillingMonth, setRecalculateBillingMonth] = useState(true)
   const [statusModalRow, setStatusModalRow] = useState<EditableRow | null>(null)
 
   const total = useMemo(() => rows.reduce((sum, row) => sum + row.amount, 0), [rows])
+  const billingSummary = useMemo(() => {
+    const groups = new Map<string, { month: number; year: number; count: number; total: number }>()
+    for (const row of rows) {
+      const key = `${String(row.year_payment).padStart(4, '0')}-${String(row.month_payment).padStart(2, '0')}`
+      const item = groups.get(key) ?? { month: row.month_payment, year: row.year_payment, count: 0, total: 0 }
+      item.count += 1
+      item.total += row.amount
+      groups.set(key, item)
+    }
+    return [...groups.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, value]) => value)
+  }, [rows])
   const statusNames = useMemo(
     () => new Map(data.statuses.map((item) => [item.id, item.name])),
     [data.statuses],
@@ -50,8 +63,16 @@ export function BulkImportPage() {
   const activePeople = data.people
   const activeStatuses = data.statuses
 
-  const preview = (source = text) => {
-    const parsed = parseBulkText(source, data, { kind, defaultCardId, defaultPersonId })
+  const preview = (
+    source = text,
+    overrides?: { defaultCardId?: string; defaultPersonId?: string; recalculateBillingMonth?: boolean },
+  ) => {
+    const parsed = parseBulkText(source, data, {
+      kind,
+      defaultCardId: overrides?.defaultCardId ?? defaultCardId,
+      defaultPersonId: overrides?.defaultPersonId ?? defaultPersonId,
+      recalculateBillingMonth: overrides?.recalculateBillingMonth ?? recalculateBillingMonth,
+    })
     setResult(parsed)
     // Normalize empty FK strings to empty string for UI selects (updateRow converts '' -> null on save)
     const normalized = parsed.rows.map((r) => ({
@@ -74,7 +95,7 @@ export function BulkImportPage() {
     if (!file) return
     setBusy(true)
     try {
-      const parsed = await parsePdfFile(file, data, kind, { defaultCardId, defaultPersonId })
+      const parsed = await parsePdfFile(file, data, kind, { defaultCardId, defaultPersonId, recalculateBillingMonth })
       setText(parsed.text)
       setPdfName(file.name)
       setResult(parsed.result)
@@ -151,13 +172,16 @@ export function BulkImportPage() {
       previous.map((row) => {
         if (row.id !== id) return row
         const next = { ...row, ...patch }
-        if (patch.date !== undefined || patch.card_id !== undefined) {
-          const card = data.cards.find((item) => item.id === next.card_id)
+        if (recalculateBillingMonth && (patch.date !== undefined || patch.card_id !== undefined)) {
+          const card = data.cards.find((item) => item.id === (next.card_id || defaultCardId))
           const billing = card?.closing_day
             ? calculateBillingMonth(next.date, card.closing_day)
             : { month: Number(next.date.slice(5, 7)), year: Number(next.date.slice(0, 4)) }
           next.month_payment = billing.month || row.month_payment
           next.year_payment = billing.year || row.year_payment
+        } else if (patch.date !== undefined) {
+          next.month_payment = Number(next.date.slice(5, 7)) || row.month_payment
+          next.year_payment = Number(next.date.slice(0, 4)) || row.year_payment
         }
         if (patch.category_id && patch.category_id !== row.category_id) next.subcategory_id = ''
         // sanitize FK: empty string -> null
@@ -277,7 +301,7 @@ export function BulkImportPage() {
               </div>
             </Field>
             <Field label="Cartão padrão (fatura)">
-              <select value={defaultCardId} onChange={(e) => { setDefaultCardId(e.target.value); if (text) preview(text) }}>
+              <select value={defaultCardId} onChange={(e) => { const value = e.target.value; setDefaultCardId(value); if (text) preview(text, { defaultCardId: value }) }}>
                 <option value="">Detectar por nome da planilha / CSV</option>
                 {data.cards.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -288,12 +312,22 @@ export function BulkImportPage() {
               <span className="hint">Compras depois do dia de fechamento vão para a fatura do mês seguinte.</span>
             </Field>
             <Field label="Pessoa padrão (fatura)" hint="Selecione o nome padrão para CSV sem pessoa">
-              <select value={defaultPersonId} onChange={(e) => { setDefaultPersonId(e.target.value); if (text) preview(text) }}>
+              <select value={defaultPersonId} onChange={(e) => { const value = e.target.value; setDefaultPersonId(value); if (text) preview(text, { defaultPersonId: value }) }}>
                 <option value="">Nenhum</option>
                 {data.people.map((p) => (
                   <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
+            </Field>
+            <Field label="Mês de fatura" hint="Recalcula o mês de pagamento pelo dia de fechamento do cartão (ex: fech. dia 3 → compras de 4 a 31 caem no mês seguinte)">
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 14 }}>
+                <input
+                  type="checkbox"
+                  checked={recalculateBillingMonth}
+                  onChange={(e) => { const checked = e.target.checked; setRecalculateBillingMonth(checked); if (text) preview(text, { recalculateBillingMonth: checked }) }}
+                />
+                <span>Usar dia de fechamento do cartão</span>
+              </label>
             </Field>
             <Field label="Cole o conteúdo" full hint="Campos reconhecidos: data, descrição, valor, categoria, subcategoria, forma de pagamento, cartão, conta, pessoa, status, parcela e observações.">
               <textarea
@@ -326,6 +360,16 @@ export function BulkImportPage() {
           />
         ) : (
           <>
+            <div className="card-body" style={{ paddingBottom: 0 }}>
+              <div className="toolbar" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 13 }}>Vai cair na fatura:</strong>
+                {billingSummary.map((item) => (
+                  <Badge key={`${item.year}-${item.month}`} tone="primary">
+                    {String(item.month).padStart(2, '0')}/{item.year} · {item.count} lançamentos · {brl(item.total)}
+                  </Badge>
+                ))}
+              </div>
+            </div>
             {result?.catalogs && (
               <div className="card-body" style={{ paddingTop: 0 }}>
                 <div className="toolbar" style={{ marginBottom: 16 }}>
@@ -345,6 +389,7 @@ export function BulkImportPage() {
               <thead>
                 <tr>
                   <th>Data</th>
+                  <th>Fatura</th>
                   <th>Descrição</th>
                   <th>Valor</th>
                   <th>Forma Pagto</th>
@@ -373,6 +418,9 @@ export function BulkImportPage() {
                         value={row.date}
                         onChange={(event) => updateRow(row.id, { date: event.target.value })}
                       />
+                    </td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <Badge tone="primary">{String(row.month_payment).padStart(2, '0')}/{row.year_payment}</Badge>
                     </td>
                     <td>
                       <input

@@ -119,6 +119,8 @@ export interface BulkParseOptions {
   defaultCardId?: string
   defaultPersonId?: string
   defaultAccountId?: string
+  /** Se true, recalcula month_payment/year_payment baseado no dia de fechamento do cartão, ignorando o que vier no CSV. */
+  recalculateBillingMonth?: boolean
 }
 
 type Field =
@@ -500,6 +502,14 @@ function matchSheetCard(cards: Card[], accounts: Account[], raw: string): Card |
       findCardForAccount(cards, accounts.find(isMagaluAccount)?.id)
     )
   }
+  // Fallback: casar por contains (ex.: CSV diz "Nubank" e o cartão do usuário é "Cartão Nubank").
+  // Só retorna se houver um único cartão que contenha o texto, para não criar ambiguidade.
+  if (c && c.length >= 3) {
+    const includesMatches = cards.filter((card) => compactText(card.name).includes(c))
+    if (includesMatches.length === 1) return includesMatches[0]
+    const reverseMatches = cards.filter((card) => c.includes(compactText(card.name)) && compactText(card.name).length >= 3)
+    if (reverseMatches.length === 1) return reverseMatches[0]
+  }
   return undefined
 }
 
@@ -518,6 +528,8 @@ interface BulkContext {
   defaultCardId?: string
   defaultPersonId?: string
   defaultAccountId?: string
+  /** Se true, recalcula month_payment/year_payment baseado no dia de fechamento do cartão, ignorando o que vier no CSV. */
+  recalculateBillingMonth?: boolean
   pendingStatuses: Map<string, Status>
   created: {
     categories: Map<string, Category>
@@ -883,22 +895,27 @@ function recordToTransaction(ctx: BulkContext, record: RawRecord): Transaction |
     ctx.pendingStatuses,
   )
 
-  // Mês/ano de pagamento: explícito no registro > opção de importação > fatura do cartão (dia de fechamento) > mês da compra.
+  // Mês/ano de pagamento: se recalculateBillingMonth=true, usa fatura do cartão (dia de fechamento);
+  // senão: explícito no registro > opção de importação > fatura do cartão > mês da compra.
   const card = cardId ? allCds.find((c) => c.id === cardId) : undefined
   const billing =
     card && card.closing_day >= 1 && card.closing_day <= 31
       ? calculateBillingMonth(date, card.closing_day)
       : null
   const monthPayment =
-    parseMonthPayment(record.monthPayment) ??
-    (ctx.monthPayment && ctx.monthPayment >= 1 && ctx.monthPayment <= 12 ? ctx.monthPayment : null) ??
-    billing?.month ??
-    Number(date.slice(5, 7))
+    ctx.recalculateBillingMonth
+      ? billing?.month ?? Number(date.slice(5, 7))
+      : parseMonthPayment(record.monthPayment) ??
+        (ctx.monthPayment && ctx.monthPayment >= 1 && ctx.monthPayment <= 12 ? ctx.monthPayment : null) ??
+        billing?.month ??
+        Number(date.slice(5, 7))
   const yearPayment =
-    parseYearPayment(record.yearPayment) ??
-    (ctx.yearPayment && ctx.yearPayment >= 2000 ? ctx.yearPayment : null) ??
-    billing?.year ??
-    Number(date.slice(0, 4))
+    ctx.recalculateBillingMonth
+      ? billing?.year ?? Number(date.slice(0, 4))
+      : parseYearPayment(record.yearPayment) ??
+        (ctx.yearPayment && ctx.yearPayment >= 2000 ? ctx.yearPayment : null) ??
+        billing?.year ??
+        Number(date.slice(0, 4))
 
   const timestamp = new Date().toISOString()
   return {
@@ -1244,6 +1261,7 @@ export function buildBulkResultFromRecords(
     defaultCardId: options.defaultCardId,
     defaultPersonId: options.defaultPersonId,
     defaultAccountId: options.defaultAccountId,
+    recalculateBillingMonth: options.recalculateBillingMonth,
     pendingStatuses: new Map(),
     created: {
       categories: new Map(),

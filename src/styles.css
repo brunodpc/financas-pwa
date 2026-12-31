@@ -450,6 +450,13 @@ a {
   color: var(--muted);
 }
 
+.field select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
 .input,
 .select,
 .textarea {
@@ -790,8 +797,36 @@ table.data-table td.num {
   padding: 6px 0;
 }
 
-.bottom-nav a.active {
+.bottom-nav a.active,
+.bottom-nav button.active {
   color: var(--primary);
+}
+
+.more-link {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--surface);
+}
+
+.more-link:hover {
+  background: var(--bg);
+}
+
+.more-link span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.more-link small {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .bottom-nav .fab {

@@ -6,6 +6,11 @@ import { Badge, Button, Card, CardHead, EmptyState, Field } from '../components/
 import { useToast } from '../components/Toast'
 import { brl, dateToInput, monthName, newId, numberInput, parseNumber } from '../lib/format'
 import { calculateBillingMonth } from '../lib/bulkImport'
+import {
+  buildInstallmentSchedule,
+  listOngoingSeries,
+  seriesBillingForInstallment,
+} from '../lib/installments'
 import type { Transaction } from '../types'
 
 type AppData = ReturnType<typeof useData>['data']
@@ -114,6 +119,9 @@ export function TransactionFormPage() {
   )
   const [form, setForm] = useState<Transaction>(() => makeInitial(existing, data, kind))
   const [amountText, setAmountText] = useState(() => numberInput(existing?.amount ?? 0))
+  const [attachedKey, setAttachedKey] = useState('')
+  const [startInstallment, setStartInstallment] = useState(1)
+  const [onlyStart, setOnlyStart] = useState(false)
   const [busy, setBusy] = useState(false)
   const categoryTouched = useRef(Boolean(existing))
 
@@ -126,7 +134,6 @@ export function TransactionFormPage() {
   const usesCard = /cart[aã]o|cr[eé]dito/i.test(paymentName) || Boolean(form.card_id)
   const selectedCard = data.cards.find((item) => item.id === form.card_id)
   const totalInstallments = Number(form.total_installments ?? 1)
-  const computedTotal = form.amount * (totalInstallments > 1 ? totalInstallments : 1)
 
   // Enquanto os catálogos carregam de forma assíncrona, completa defaults inválidos sem sobrescrever escolhas válidas.
   useEffect(() => {
@@ -177,6 +184,34 @@ export function TransactionFormPage() {
 
   const matchedTag = useMemo(() => findTag(form.description), [data.tags, form.description])
 
+  const ongoingSeries = useMemo(() => listOngoingSeries(data.transactions), [data.transactions])
+  const attachedOption = useMemo(
+    () => ongoingSeries.find((item) => item.key === attachedKey) ?? null,
+    [ongoingSeries, attachedKey],
+  )
+
+  const futureStatusId =
+    data.statuses.find((s) => /^devendo$/i.test(s.name))?.id ||
+    data.statuses.find((s) => /pendente/i.test(s.name))?.id ||
+    findValid(data.statuses, 'ST005') ||
+    defaultIds(data, 'despesa').status_id ||
+    form.status_id
+
+  const schedulePreview = useMemo(() => {
+    if (existing || totalInstallments <= 1) return { rows: [] as Transaction[], skipped: 0 }
+    return buildInstallmentSchedule({
+      base: { ...form },
+      totalInstallments,
+      startInstallment,
+      onlyStart,
+      existing: data.transactions,
+      attachedSeries: attachedOption?.series ?? null,
+      futureStatusId,
+      nowIso: '',
+      makeId: (prefix) => `${prefix}_preview`,
+    })
+  }, [existing, totalInstallments, form, startInstallment, onlyStart, data.transactions, attachedOption, futureStatusId])
+
   if (id && !existing) {
     return (
       <EmptyState
@@ -220,6 +255,59 @@ export function TransactionFormPage() {
     patch({ date: value, ...billingFor(value, form.card_id) })
   }
 
+  const changeTotalInstallments = (nextTotal: number) => {
+    if (attachedOption && nextTotal !== attachedOption.total) {
+      setAttachedKey('')
+    }
+    if (startInstallment > nextTotal) setStartInstallment(1)
+    patch({ total_installments: nextTotal })
+  }
+
+  const selectAttachedSeries = (key: string) => {
+    if (!key) {
+      setAttachedKey('')
+      setStartInstallment(1)
+      setOnlyStart(false)
+      return
+    }
+    const option = ongoingSeries.find((item) => item.key === key)
+    if (!option) return
+    const ref = option.last
+    const card = data.cards.find((item) => item.id === ref.card_id)
+    const methodName = data.payment_methods.find((item) => item.id === ref.payment_method_id)?.name ?? ''
+    const paymentMethodId =
+      ref.card_id && !/cart[aã]o|cr[eé]dito/i.test(methodName)
+        ? (data.payment_methods.find((item) => /cart[aã]o|cr[eé]dito/i.test(item.name))?.id ?? ref.payment_method_id)
+        : ref.payment_method_id
+    const categoryId = findValid(data.categories, ref.category_id) || defaultIds(data, 'despesa').category_id
+    const subcategoryId = data.subcategories.some(
+      (item) => item.id === ref.subcategory_id && item.category_id === categoryId,
+    )
+      ? ref.subcategory_id
+      : ''
+    const amount = Math.abs(ref.amount)
+    categoryTouched.current = true
+    setAttachedKey(key)
+    setStartInstallment(option.suggestedNext)
+    setOnlyStart(true)
+    patch({
+      description: option.cleanDescription,
+      amount,
+      payment_method_id: paymentMethodId,
+      category_id: categoryId,
+      subcategory_id: subcategoryId,
+      card_id: ref.card_id || '',
+      account_id: ref.account_id || card?.account_id || form.account_id,
+      person_id: findValid(data.people, ref.person_id) || form.person_id,
+      tag_id: ref.tag_id || form.tag_id,
+      total_installments: option.total,
+      total_amount: amount * option.total,
+      ...billingFor(form.date, ref.card_id || ''),
+    })
+    setAmountText(numberInput(amount))
+    setKind(data.categories.find((item) => item.id === categoryId)?.name === 'Receitas' ? 'receita' : 'despesa')
+  }
+
   const submit = async () => {
     if (!form.description.trim()) {
       notify('Informe uma descrição.', true)
@@ -242,35 +330,40 @@ export function TransactionFormPage() {
         amount: Math.abs(form.amount),
         month_payment: Number(form.month_payment),
         year_payment: Number(form.year_payment),
-        installment: totalInstallments > 1 ? 1 : null,
-        total_installments: totalInstallments > 1 ? totalInstallments : null,
-        total_amount: totalInstallments > 1 ? computedTotal : null,
+        installment: existing ? existing.installment : totalInstallments > 1 ? startInstallment : null,
+        total_installments: existing ? existing.total_installments : totalInstallments > 1 ? totalInstallments : null,
+        total_amount: existing
+          ? existing.total_amount
+          : totalInstallments > 1
+            ? Math.abs(form.amount) * totalInstallments
+            : null,
         created_at: existing?.created_at ?? timestamp,
         updated_at: timestamp,
       }
 
       if (!existing && totalInstallments > 1) {
-        const seriesId = newId('SER')
-        const day = Number(base.date.slice(8, 10)) || 1
-        const installments = Array.from({ length: totalInstallments }, (_, index) => {
-          const absoluteMonth = base.month_payment + index
-          const year = base.year_payment + Math.floor((absoluteMonth - 1) / 12)
-          const month = ((absoluteMonth - 1) % 12) + 1
-          const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-          return {
-            ...base,
-            id: newId('TXN'),
-            description: `${base.description} (${index + 1}/${totalInstallments})`,
-            date,
-            month_payment: month,
-            year_payment: year,
-            installment: index + 1,
-            status_id: index === 0 ? base.status_id : 'ST005',
-            series_id: seriesId,
-          }
+        const { rows, skipped } = buildInstallmentSchedule({
+          base,
+          totalInstallments,
+          startInstallment,
+          onlyStart,
+          existing: data.transactions,
+          attachedSeries: attachedOption?.series ?? null,
+          futureStatusId,
+          nowIso: timestamp,
+          makeId: newId,
         })
-        await saveMany('transactions', installments)
-        notify(`${totalInstallments} parcelas criadas com sucesso.`)
+        if (!rows.length) {
+          notify('A parcela selecionada já está lançada. Escolha outra parcela.', true)
+          return
+        }
+        await saveMany('transactions', rows)
+        const skippedNote = skipped > 0 ? ` (${skipped} já existente(s) ignorada(s)).` : ''
+        notify(
+          rows.length === 1
+            ? `Parcela ${rows[0].installment}/${totalInstallments} registrada com sucesso.${skippedNote}`
+            : `${rows.length} parcelas criadas com sucesso.${skippedNote}`,
+        )
       } else {
         await save('transactions', base)
         notify(existing ? 'Lançamento atualizado.' : 'Lançamento registrado.')
@@ -282,6 +375,27 @@ export function TransactionFormPage() {
       setBusy(false)
     }
   }
+
+  const startOptions = attachedOption
+    ? (attachedOption.missing.includes(startInstallment)
+        ? attachedOption.missing
+        : [...attachedOption.missing, startInstallment].sort((a, b) => a - b))
+    : Array.from({ length: totalInstallments }, (_, index) => index + 1)
+
+  const firstPlanned = schedulePreview.rows[0]
+  const lastPlanned = schedulePreview.rows[schedulePreview.rows.length - 1]
+  const fallbackSeriesBilling = attachedOption
+    ? seriesBillingForInstallment(attachedOption.series, startInstallment)
+    : null
+  const displayMonth = firstPlanned
+    ? firstPlanned.month_payment
+    : (fallbackSeriesBilling?.month ?? form.month_payment)
+  const displayYear = firstPlanned
+    ? firstPlanned.year_payment
+    : (fallbackSeriesBilling?.year ?? form.year_payment)
+  const statusLabel = (statusId: string) =>
+    data.statuses.find((s) => s.id === statusId)?.name ?? 'definido'
+  const formatFatura = (month: number, year: number) => `${String(month).padStart(2, '0')}/${year}`
 
   return (
     <>
@@ -407,9 +521,13 @@ export function TransactionFormPage() {
             <Field
               label="Fatura (mês/ano de pagamento)"
               hint={
-                selectedCard?.closing_day
-                  ? `Automático: ${selectedCard.name} fecha dia ${selectedCard.closing_day}. Compras antes do fechamento caem no mês da compra; no dia ou depois, no mês seguinte.`
-                  : 'Automático: escolha a forma de pagamento Crédito e o cartão para calcular pelo dia de fechamento. Sem cartão, usa o mês/ano da data.'
+                !existing && totalInstallments > 1
+                  ? attachedOption
+                    ? `Informativo: fatura da parcela ${firstPlanned?.installment ?? startInstallment}/${totalInstallments} seguindo o cronograma do parcelamento anexado.`
+                    : `Informativo: fatura da parcela ${startInstallment}/${totalInstallments} pela data e pelo fechamento${selectedCard ? ` de ${selectedCard.name} (dia ${selectedCard.closing_day})` : ' (sem cartão: mês da data)'}.`
+                  : selectedCard?.closing_day
+                    ? `Automático: ${selectedCard.name} fecha dia ${selectedCard.closing_day}. Compras antes do fechamento caem no mês da compra; no dia ou depois, no mês seguinte.`
+                    : 'Automático: escolha a forma de pagamento Crédito e o cartão para calcular pelo dia de fechamento. Sem cartão, usa o mês/ano da data.'
               }
               full
             >
@@ -429,18 +547,23 @@ export function TransactionFormPage() {
                 }}
               >
                 <span>
-                  {String(form.month_payment).padStart(2, '0')}/{form.year_payment}
+                  {String(displayMonth).padStart(2, '0')}/{displayYear}
                   {' · '}
-                  {monthName(form.month_payment)} de {form.year_payment}
+                  {monthName(displayMonth)} de {displayYear}
+                  {!existing && totalInstallments > 1 && (firstPlanned || startInstallment > 1) && (
+                    <span style={{ fontWeight: 400, opacity: 0.8 }}>
+                      {` (parcela ${firstPlanned?.installment ?? startInstallment}/${totalInstallments})`}
+                    </span>
+                  )}
                 </span>
-                <Badge tone="primary">Automático pelo fechamento</Badge>
+                <Badge tone="primary">Informativo · automático</Badge>
               </div>
             </Field>
             <Field label="Parcelas" hint="Deixe 1 para lançamento único.">
               <select
                 className="select"
                 value={totalInstallments}
-                onChange={(event) => patch({ total_installments: Number(event.target.value) })}
+                onChange={(event) => changeTotalInstallments(Number(event.target.value))}
               >
                 {Array.from({ length: 24 }, (_, index) => index + 1).map((item) => (
                   <option key={item} value={item}>{item}x</option>
@@ -459,12 +582,93 @@ export function TransactionFormPage() {
           </div>
 
           {totalInstallments > 1 && !existing && (
-            <div className="card" style={{ marginTop: 18, background: 'var(--surface-2)', boxShadow: 'none' }}>
+            <div className="card" data-testid="installment-panel" style={{ marginTop: 18, background: 'var(--surface-2)', boxShadow: 'none' }}>
               <div className="card-body" style={{ padding: 16 }}>
-                <strong style={{ fontSize: 13 }}>Parcelamento</strong>
-                <p className="inline-note" style={{ margin: '6px 0 0' }}>
-                  {totalInstallments} lançamentos serão criados, um por mês a partir de {String(form.month_payment).padStart(2, '0')}/{form.year_payment}, com valor de {brl(form.amount)} cada.
-                  Total: {brl(computedTotal)}. Os demais ficam com status "Devendo".
+                <strong style={{ fontSize: 13 }}>Parcelamento (novo ou em andamento)</strong>
+                <div className="form-grid" style={{ marginTop: 12 }}>
+                  <Field
+                    label="Anexar a um parcelamento em andamento"
+                    hint="Selecione uma compra que já tem parcelas lançadas para puxar os dados e anexar a próxima. Deixe em Nova compra para um parcelamento que ainda não está aqui."
+                    full
+                  >
+                    <select
+                      className="select"
+                      data-testid="attach-series-select"
+                      value={attachedKey}
+                      onChange={(event) => selectAttachedSeries(event.target.value)}
+                    >
+                      <option value="">Nova compra parcelada (não anexar)</option>
+                      {ongoingSeries.map((option) => {
+                        const cardName = data.cards.find((c) => c.id === option.last.card_id)?.name ?? ''
+                        const launched = option.total - option.missing.length
+                        return (
+                          <option key={option.key} value={option.key}>
+                            {option.cleanDescription}
+                            {cardName ? ` · ${cardName}` : ''}
+                            {` (${launched}/${option.total} lançadas · sugerida ${option.suggestedNext}/${option.total})`}
+                          </option>
+                        )
+                      })}
+                    </select>
+                  </Field>
+                  <Field
+                    label="Estou na parcela"
+                    hint="De qual parcela começar a lançar (ex.: 3 para a 3ª de 10)."
+                  >
+                    <select
+                      className="select"
+                      data-testid="start-installment-select"
+                      value={startInstallment}
+                      onChange={(event) => setStartInstallment(Number(event.target.value))}
+                    >
+                      {startOptions.map((item) => (
+                        <option key={item} value={item}>
+                          {item}/{totalInstallments}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="O que lançar" hint="Só a parcela escolhida ou todas as restantes até o fim.">
+                    <select
+                      className="select"
+                      data-testid="installment-scope-select"
+                      value={onlyStart ? 'one' : 'remaining'}
+                      onChange={(event) => setOnlyStart(event.target.value === 'one')}
+                    >
+                      <option value="one">Somente a parcela {startInstallment}/{totalInstallments}</option>
+                      <option value="remaining">
+                        Da {startInstallment}/{totalInstallments} até a {totalInstallments}/{totalInstallments} (todas as restantes)
+                      </option>
+                    </select>
+                  </Field>
+                </div>
+
+                <p className="inline-note" data-testid="installment-summary" style={{ margin: '12px 0 0' }} aria-live="polite">
+                  {schedulePreview.rows.length === 0 ? (
+                    <>
+                      <strong>Nada novo a lançar:</strong> a parcela {startInstallment}/{totalInstallments} escolhida já está lançada. Escolha outra parcela acima.
+                    </>
+                  ) : schedulePreview.rows.length === 1 && firstPlanned ? (
+                    <>
+                      Será criada <strong>1 parcela: {firstPlanned.installment}/{totalInstallments}</strong> na fatura{' '}
+                      {formatFatura(firstPlanned.month_payment, firstPlanned.year_payment)} ({monthName(firstPlanned.month_payment)}), no valor de{' '}
+                      {brl(firstPlanned.amount)}, com status "{statusLabel(firstPlanned.status_id)}".
+                    </>
+                  ) : firstPlanned && lastPlanned ? (
+                    <>
+                      Serão criadas <strong>{schedulePreview.rows.length} parcelas</strong>: da {firstPlanned.installment}/{totalInstallments} (fatura{' '}
+                      {formatFatura(firstPlanned.month_payment, firstPlanned.year_payment)}) até a {lastPlanned.installment}/{totalInstallments} (fatura{' '}
+                      {formatFatura(lastPlanned.month_payment, lastPlanned.year_payment)}), com valor de {brl(firstPlanned.amount)} cada.
+                      Compra total em {totalInstallments}x: {brl(firstPlanned.total_amount ?? firstPlanned.amount * totalInstallments)}. A primeira fica com status "
+                      {statusLabel(firstPlanned.status_id)}" e as demais com status "{statusLabel(futureStatusId)}".
+                    </>
+                  ) : null}
+                  {firstPlanned && !attachedOption && firstPlanned.installment && firstPlanned.installment > 1 && (
+                    <> As parcelas anteriores (1 a {firstPlanned.installment - 1}) não serão criadas.</>
+                  )}
+                  {schedulePreview.skipped > 0 && firstPlanned && (
+                    <> {schedulePreview.skipped} parcela(s) já existente(s) serão ignoradas automaticamente.</>
+                  )}
                 </p>
               </div>
             </div>

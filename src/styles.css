@@ -83,6 +83,8 @@ a {
 .app-shell {
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
+  padding-top: env(safe-area-inset-top);
 }
 
 .sidebar {
@@ -461,12 +463,13 @@ a {
 .select,
 .textarea {
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   border: 1px solid var(--border);
   border-radius: 11px;
   background: var(--surface);
   color: var(--text);
-  padding: 9px 12px;
+  padding: 10px 12px;
+  font-size: 16px; /* >=16px evita zoom automático no iOS ao focar */
   outline: none;
   transition: border 0.15s ease, box-shadow 0.15s ease;
 }

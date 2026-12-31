@@ -73,26 +73,26 @@ export function computeDashboard(data: DataSet, filters: DashboardFilters): Dash
   const effectiveScoped = scoped.filter(effective)
   const amount = (transaction: Transaction) => Math.abs(transaction.amount)
 
-  const sumConfig = (items: ConfigItem[]) =>
-    sum(
-      items
-        .filter((item) => item.show)
-        .flatMap((item) =>
-          effectiveScoped
-            .filter(
-              (transaction) =>
-                transaction.category_id === item.category_id &&
-                (item.type === 'Categoria' || !item.subcategory_id || transaction.subcategory_id === item.subcategory_id),
-            )
-            .map(amount),
-        ),
+  const block = (name: ConfigItem['block']) => data.config.filter((item) => item.block === name && item.show)
+  const matches = (items: ConfigItem[], transaction: Transaction) =>
+    items.some(
+      (item) =>
+        transaction.category_id === item.category_id &&
+        (item.type === 'Categoria' || !item.subcategory_id || transaction.subcategory_id === item.subcategory_id),
     )
 
-  const block = (name: ConfigItem['block']) => data.config.filter((item) => item.block === name)
-  const income = sumConfig(block('Receitas'))
-  const fixed = sumConfig(block('Fixos'))
-  const variable = sumConfig(block('Variavel'))
-  const invested = sumConfig(block('Investimento'))
+  // Toda despesa efetiva entra em exatamente um bloco: Fixos, Investimento ou,
+  // se não estiver em nenhum dos dois, Variável. Assim nada fica fora do total.
+  const incomeRows = effectiveScoped.filter(isIncome)
+  const expenseRows = effectiveScoped.filter((t) => !isIncome(t))
+  const fixedRows = expenseRows.filter((t) => matches(block('Fixos'), t))
+  const investedRows = expenseRows.filter((t) => !fixedRows.includes(t) && matches(block('Investimento'), t))
+  const variableRows = expenseRows.filter((t) => !fixedRows.includes(t) && !investedRows.includes(t))
+
+  const income = sum(incomeRows.map(amount))
+  const fixed = sum(fixedRows.map(amount))
+  const variable = sum(variableRows.map(amount))
+  const invested = sum(investedRows.map(amount))
   const expenses = fixed + variable + invested
 
   const cards = data.cards

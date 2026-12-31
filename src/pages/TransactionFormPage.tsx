@@ -605,7 +605,7 @@ export function TransactionFormPage() {
                           <option key={option.key} value={option.key}>
                             {option.cleanDescription}
                             {cardName ? ` · ${cardName}` : ''}
-                            {` (${launched}/${option.total} lançadas · sugerida ${option.suggestedNext}/${option.total})`}
+                            {` · ${brl(Math.abs(option.last.amount))} · fatura ${formatFatura(option.last.month_payment, option.last.year_payment)} (${launched}/${option.total} lançadas · sugerida ${option.suggestedNext}/${option.total})`}
                           </option>
                         )
                       })}

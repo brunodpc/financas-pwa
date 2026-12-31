@@ -129,22 +129,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return () => subscription.subscription.unsubscribe()
   }, [reload])
 
-  useEffect(() => {
-    if (!data.transactions.length || filtersTouched.current) return
-    const available = data.transactions.some(
-      (transaction) => transaction.month_payment === filters.month && transaction.year_payment === filters.year,
-    )
-    if (available) return
-    const latest = data.transactions.reduce((best, transaction) => {
-      const current = transaction.year_payment * 12 + transaction.month_payment
-      const bestValue = best.year * 12 + best.month
-      return current > bestValue
-        ? { year: transaction.year_payment, month: transaction.month_payment }
-        : best
-    }, { year: filters.year, month: filters.month })
-    setFiltersState((previous) => ({ ...previous, ...latest }))
-  }, [data.transactions, filters.month, filters.year])
-
+  // Mantém o mês atual ao abrir o app (não pula para o último mês com lançamento, ex.: parcelas futuras).
   const setFilters = useCallback((patch: Partial<DashboardFilters>) => {
     filtersTouched.current = true
     setFiltersState((previous) => ({ ...previous, ...patch }))

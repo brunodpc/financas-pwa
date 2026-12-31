@@ -1,3 +1,4 @@
+import { calculateBillingMonth } from '../lib/bulkImport'
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, FileText, Sparkles, Trash2, WandSparkles, MoreHorizontal, AlertTriangle } from 'lucide-react'
@@ -150,9 +151,13 @@ export function BulkImportPage() {
       previous.map((row) => {
         if (row.id !== id) return row
         const next = { ...row, ...patch }
-        if (patch.date) {
-          next.month_payment = Number(patch.date.slice(5, 7)) || row.month_payment
-          next.year_payment = Number(patch.date.slice(0, 4)) || row.year_payment
+        if (patch.date !== undefined || patch.card_id !== undefined) {
+          const card = data.cards.find((item) => item.id === next.card_id)
+          const billing = card?.closing_day
+            ? calculateBillingMonth(next.date, card.closing_day)
+            : { month: Number(next.date.slice(5, 7)), year: Number(next.date.slice(0, 4)) }
+          next.month_payment = billing.month || row.month_payment
+          next.year_payment = billing.year || row.year_payment
         }
         if (patch.category_id && patch.category_id !== row.category_id) next.subcategory_id = ''
         // sanitize FK: empty string -> null

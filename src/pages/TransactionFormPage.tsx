@@ -5,6 +5,7 @@ import { useData } from '../context/DataContext'
 import { Badge, Button, Card, CardHead, EmptyState, Field } from '../components/ui'
 import { useToast } from '../components/Toast'
 import { brl, dateToInput, newId, numberInput, parseNumber } from '../lib/format'
+import { calculateBillingMonth } from '../lib/bulkImport'
 import type { Transaction } from '../types'
 
 const normalize = (value: string) =>
@@ -58,7 +59,7 @@ export function TransactionFormPage() {
   )
 
   const paymentName = data.payment_methods.find((item) => item.id === form.payment_method_id)?.name ?? ''
-  const usesCard = /cartão/i.test(paymentName)
+  const usesCard = /cart[aã]o|cr[eé]dito/i.test(paymentName)
   const totalInstallments = Number(form.total_installments ?? 1)
   const computedTotal = form.amount * (totalInstallments > 1 ? totalInstallments : 1)
 
@@ -113,12 +114,19 @@ export function TransactionFormPage() {
     })
   }
 
+  // Mês/ano de pagamento conforme o fechamento do cartão; sem cartão, o mês da compra.
+  const billingFor = (date: string, cardId: string) => {
+    const card = data.cards.find((item) => item.id === cardId)
+    const billing = card?.closing_day
+      ? calculateBillingMonth(date, card.closing_day)
+      : { month: Number(date.slice(5, 7)), year: Number(date.slice(0, 4)) }
+    return billing.month && billing.year
+      ? { month_payment: billing.month, year_payment: billing.year }
+      : {}
+  }
+
   const changeDate = (value: string) => {
-    patch({
-      date: value,
-      month_payment: Number(value.slice(5, 7)) || form.month_payment,
-      year_payment: Number(value.slice(0, 4)) || form.year_payment,
-    })
+    patch({ date: value, ...billingFor(value, form.card_id) })
   }
 
   const submit = async () => {
@@ -260,9 +268,11 @@ export function TransactionFormPage() {
                 value={form.payment_method_id}
                 onChange={(event) => {
                   const method = data.payment_methods.find((item) => item.id === event.target.value)
+                  const cardId = method && /cart[aã]o|cr[eé]dito/i.test(method.name) ? form.card_id : ''
                   patch({
                     payment_method_id: event.target.value,
-                    card_id: method && /cartão/i.test(method.name) ? form.card_id : '',
+                    card_id: cardId,
+                    ...billingFor(form.date, cardId),
                   })
                 }}
               >
@@ -281,7 +291,11 @@ export function TransactionFormPage() {
                   value={form.card_id}
                   onChange={(event) => {
                     const card = data.cards.find((item) => item.id === event.target.value)
-                    patch({ card_id: event.target.value, account_id: card?.account_id ?? form.account_id })
+                    patch({
+                      card_id: event.target.value,
+                      account_id: card?.account_id ?? form.account_id,
+                      ...billingFor(form.date, event.target.value),
+                    })
                   }}
                 >
                   <option value="">Selecione</option>

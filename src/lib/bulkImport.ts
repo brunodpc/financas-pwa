@@ -34,8 +34,8 @@ import type {
 
 /**
  * Calcula o mês/ano de pagamento (fatura) baseado na data da compra e no dia de fechamento do cartão.
- * Se a compra for feita no dia do fechamento ou antes, cai na fatura do mês atual.
- * Se for depois do fechamento, cai na fatura do mês seguinte.
+ * Se a compra for feita antes do dia do fechamento, cai na fatura do mês atual.
+ * Se for no dia do fechamento ou depois, cai na fatura do mês seguinte.
  */
 export function calculateBillingMonth(
   purchaseDate: string, // ISO format YYYY-MM-DD

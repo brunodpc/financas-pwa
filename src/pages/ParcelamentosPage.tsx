@@ -4,7 +4,6 @@ import { useData } from '../context/DataContext'
 import { Badge, Button, Card, CardHead, EmptyState, Field, IconButton } from '../components/ui'
 import { useToast } from '../components/Toast'
 import { brl, monthName, newId } from '../lib/format'
-import { calculateBillingMonth } from '../lib/bulkImport'
 import type { Transaction } from '../types'
 
 const chipStyle = (done: boolean): React.CSSProperties => ({
@@ -28,7 +27,6 @@ export function ParcelamentosPage() {
   const [selectedCardId, setSelectedCardId] = useState<string>(data.cards[0]?.id ?? '')
   const [personFilter, setPersonFilter] = useState<string>('')
 
-  const selectedCard = data.cards.find((c) => c.id === selectedCardId)
 
   const personNames = useMemo(
     () => new Map(data.people.map((p) => [p.id, p.name])),
@@ -88,9 +86,8 @@ export function ParcelamentosPage() {
     const baseDate = last.date
     const day = baseDate.slice(8, 10)
     const nextDate = `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}-${day}`
-    const billing = selectedCard
-      ? calculateBillingMonth(nextDate, selectedCard.closing_day)
-      : { month: nextMonth, year: nextYear }
+    // A competência já é a seguinte; recalcular pelo fechamento pularia um mês.
+    const billing = { month: nextMonth, year: nextYear }
     const now = new Date().toISOString()
     const seriesId = last.series_id ?? `SER_${last.id}`
     const tx: Transaction = {
